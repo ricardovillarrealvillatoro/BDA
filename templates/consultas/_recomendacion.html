@@ -11,6 +11,13 @@
     Protocolo {{ rec.protocolo }} versión {{ rec.version_protocolo }} · {{ rec.fecha_hora|fechahora }}
     {% if rec.farmaco_objetivo %} · Fármaco a {{ 'evitar' if rec.tipo_accion == 'evitar' else 'sugerir' }}: <b>{{ rec.farmaco_objetivo }}</b>{% endif %}
   </p>
+  {% if rec.explicacion %}
+  <details class="explicacion">
+    <summary>Explicación del copiloto</summary>
+    <ul>{% for paso in rec.explicacion.razonamiento %}<li>{{ paso }}</li>{% endfor %}</ul>
+    <span class="muted">MongoDB · explicaciones/{{ rec.mongo_explicacion_id }}{% if rec.explicacion.origen == 'datos_prueba' %} · reconstruida a partir de los datos de prueba{% endif %}</span>
+  </details>
+  {% endif %}
   {% if rec.evidencia %}
   <div class="table-wrap">
     <table class="evidencia" aria-label="Datos usados por la regla">
@@ -29,6 +36,8 @@
     </table>
   </div>
   {% endif %}
+
+  <p class="aviso-simulado">Sugerencia simulada por reglas configurables: no es un diagnóstico y la decisión final corresponde al médico.</p>
 
   {% if rec.decision %}
   <div class="decision-resuelta">

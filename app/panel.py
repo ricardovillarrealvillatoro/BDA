@@ -4,6 +4,7 @@ from app.auth import login_required, tiene_rol
 from app.consultas import (obtener_encuentro, obtener_diagnosticos, obtener_prescripciones,
                            obtener_recomendaciones, puede_modificar)
 from app.rendimiento import CONTEOS
+from app.signos import obtener_signos
 
 bp = Blueprint('panel', __name__)
 
@@ -81,8 +82,9 @@ def espacio_medico():
             diagnosticos = obtener_diagnosticos(cur, id_encuentro)
             prescripciones = obtener_prescripciones(cur, id_encuentro)
             recomendaciones = obtener_recomendaciones(cur, id_encuentro)
+            signos = obtener_signos(cur, id_encuentro=id_encuentro)
 
-    return render_template('panel/medico.html', enc=enc, mias=mias, labs=labs,
+    return render_template('panel/medico.html', enc=enc, mias=mias, labs=labs, signos=signos,
                            riesgo=alerta['prioridad_asignada'] if alerta else None,
                            resumen_contexto=resumen_contexto, diagnosticos=diagnosticos, prescripciones=prescripciones,
                            recomendaciones=recomendaciones, pendientes=[r for r in recomendaciones if not r['decision']],

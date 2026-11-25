@@ -1,5 +1,6 @@
 import os
 import psycopg
+from pymongo.errors import ServerSelectionTimeoutError
 from flask import Flask, render_template
 from werkzeug.exceptions import HTTPException
 from app.auth import bp as auth_bp
@@ -12,6 +13,7 @@ from app.consultas_sql import bp as consultas_sql_bp
 from app.panel import bp as panel_bp
 from app.auditoria import bp as auditoria_bp
 from app.reportes import bp as reportes_bp
+from app.signos import bp as signos_bp
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-cambiar-esta-clave")
@@ -27,6 +29,7 @@ app.register_blueprint(consultas_sql_bp)
 app.register_blueprint(panel_bp)
 app.register_blueprint(auditoria_bp)
 app.register_blueprint(reportes_bp)
+app.register_blueprint(signos_bp)
 
 # Páginas de error en español (templates/errores/error.html)
 ERRORES = {
@@ -48,6 +51,13 @@ def error_base_datos(e):
     app.logger.error("Error de conexión con PostgreSQL: %s", e)
     return render_template('errores/error.html', codigo=503, titulo='Base de datos no disponible',
                            mensaje='No se pudo conectar con la base de datos. Intente de nuevo en unos momentos.'), 503
+
+# MongoDB apagado o MONGO_URI incorrecta (las páginas que solo leen de MongoDB lo manejan por su cuenta)
+@app.errorhandler(ServerSelectionTimeoutError)
+def error_mongo(e):
+    app.logger.error("Error de conexión con MongoDB: %s", e)
+    return render_template('errores/error.html', codigo=503, titulo='Base de documentos no disponible',
+                           mensaje='No se pudo conectar con MongoDB. Intente de nuevo en unos momentos.'), 503
 
 # Globals y Macros de Jinja2
 app.jinja_env.globals["icono"] = app.jinja_env.get_template("partials/_iconos.html").module.icono

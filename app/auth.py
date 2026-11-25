@@ -21,6 +21,7 @@ PERMISOS = {
     "pacientes": {"medico", "admin_clinico"},
     "consultas_sql": {"admin_clinico", "auditor"},
     "medicos": {"medico", "admin_clinico", "auditor"},
+    "signos": {"medico", "admin_clinico"},
     # Permisos por acción: tienen prioridad sobre los del Blueprint completo
     "medicos.nuevo": {"admin_clinico"},
     "medicos.editar": {"admin_clinico"},

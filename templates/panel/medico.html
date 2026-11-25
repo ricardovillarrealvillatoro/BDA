@@ -58,7 +58,24 @@
         {% endfor %}
       </div>
       {% else %}
-      <p class="muted small">Sin resultados de laboratorio. Los signos vitales se integrarán con MongoDB en una fase posterior.</p>
+      <p class="muted small">Sin resultados de laboratorio.</p>
+      {% endif %}
+      <div class="divider"></div>
+      {% if signos.error %}
+      <p class="flash warning">{{ signos.error }}</p>
+      {% elif signos.tipos %}
+      <div class="kpis">
+        {% for t in signos.tipos %}
+        <div class="kpi">
+          <span class="kpi-label">{{ t.nombre }}</span>
+          <span class="kpi-value">{{ t.ultimo.valor|num }} <span class="kpi-unidad">{{ t.unidad_txt }}</span></span>
+          <span class="kpi-note {{ t.ultimo.estado }}">{{ ESTADO_RESULTADO[t.ultimo.estado] }} · {{ t.ultimo.fecha|fechahora }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <a class="link small" href="{{ url_for('consultas.detalle', id_encuentro=enc.id_encuentro) }}#signos">Ver gráficas y registrar signos vitales →</a>
+      {% else %}
+      <p class="muted small">Sin signos vitales en esta consulta. <a class="link" href="{{ url_for('consultas.detalle', id_encuentro=enc.id_encuentro) }}#signos">Registrar →</a></p>
       {% endif %}
     </section>
 

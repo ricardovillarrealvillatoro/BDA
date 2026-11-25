@@ -5,6 +5,7 @@ import psycopg
 from flask import Blueprint, abort, render_template, request, redirect, url_for, flash
 from app.db import conectar, mensaje_error
 from app.auth import login_required, tiene_rol
+from app.signos import obtener_signos, datos_grafica
 
 bp = Blueprint('pacientes', __name__, url_prefix='/pacientes')
 
@@ -122,8 +123,12 @@ def detalle(id_paciente):
             """, (id_paciente,))
             medicacion = cur.fetchall()
 
+            # Historial de signos vitales de todas sus consultas (mediciones en MongoDB)
+            signos = obtener_signos(cur, id_paciente=id_paciente)
+
     return render_template('pacientes/detalle.html', p=paciente, consultas=consultas, alergias=alergias,
-                           antecedentes=antecedentes, medicacion=medicacion)
+                           antecedentes=antecedentes, medicacion=medicacion,
+                           signos=signos, grafica_signos=datos_grafica(signos))
 
 @bp.route('/nuevo', methods=['GET', 'POST'])
 @login_required

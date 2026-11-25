@@ -1,0 +1,25 @@
+{# Signos vitales: última medición de cada signo y una gráfica por signo (static/js/signos.js).
+   Variables: signos (app/signos.py:obtener_signos), grafica_signos, historial (True en el expediente del paciente) #}
+{% from "partials/_macros.html" import ESTADO_RESULTADO %}
+{% if signos.error %}
+  <p class="flash warning">{{ signos.error }}</p>
+{% elif signos.tipos %}
+  <div class="kpis">
+    {% for t in signos.tipos %}
+    <div class="kpi">
+      <span class="kpi-label">{{ t.nombre }}</span>
+      <span class="kpi-value">{{ t.ultimo.valor|num }} <span class="kpi-unidad">{{ t.unidad_txt }}</span></span>
+      <span class="kpi-note {{ t.ultimo.estado }}">{{ ESTADO_RESULTADO[t.ultimo.estado] }} · {{ t.ultimo.fecha|fechahora }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="graficas-signos" data-signos="{{ grafica_signos|tojson|forceescape }}" data-historial="{{ 'si' if historial else 'no' }}"
+       aria-label="Gráficas de signos vitales"></div>
+  <p class="small muted">Banda verde: rango de referencia · líneas rojas: límites críticos (tipo_signo_vital).
+    {{ signos.series }} serie(s) en serie_signos_ref, mediciones en MongoDB (series_signos).</p>
+{% else %}
+  <div class="vacio">Sin signos vitales registrados{{ ' en esta consulta' if not historial }}.</div>
+{% endif %}
+{% if signos.faltantes %}
+  <p class="flash error">{{ signos.faltantes }} serie(s) registradas en PostgreSQL no tienen su documento en MongoDB.</p>
+{% endif %}

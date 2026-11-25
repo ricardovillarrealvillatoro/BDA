@@ -1,5 +1,5 @@
 -- =====================================================================
--- MedAssist · Procedimientos almacenados (15, se invocan con CALL desde Flask)
+-- MedAssist · Procedimientos almacenados (16, se invocan con CALL desde Flask)
 -- Documentación completa (parámetros, tablas, reglas, excepciones, ejemplos y
 -- resultados obtenidos): docs/procedimientos.md
 -- =====================================================================
@@ -354,6 +354,9 @@ BEGIN
                WHERE r.id_encuentro = p_id_encuentro) THEN
         RAISE EXCEPTION 'No se puede cancelar: ya hay decisiones médicas sobre sus recomendaciones.';
     END IF;
+    IF EXISTS (SELECT 1 FROM serie_signos_ref WHERE id_encuentro = p_id_encuentro) THEN
+        RAISE EXCEPTION 'No se puede cancelar: la consulta ya tiene signos vitales registrados.';
+    END IF;
 
     UPDATE detalle_orden SET estado = 'cancelada'
     WHERE estado IN ('pendiente', 'tomada')
@@ -367,5 +370,114 @@ BEGIN
         fecha_fin = NOW(),
         notas = concat_ws(E'\n', notas, 'Cancelada: ' || trim(p_motivo))
     WHERE id_encuentro = p_id_encuentro;
+END;
+$$;
+
+-- Registra una medición de signo vital. PostgreSQL valida y guarda la referencia de la serie
+-- (serie_signos_ref); la medición misma la escribe Flask en MongoDB (colección series_signos)
+-- antes de confirmar la transacción, así que si MongoDB falla tampoco queda nada en PostgreSQL.
+-- Una serie por consulta y tipo de signo: si ya existe se reutiliza su ObjectId; si no, se usa p_mongo_serie_nueva.
+-- serie_signos_ref.dispositivo es el dispositivo principal de la serie (el primero registrado); el de cada
+-- medición se guarda en MongoDB junto al valor y en la bitácora.
+-- Deja en la bitácora el valor capturado (serie_signos_ref no guarda valores, solo la referencia).
+CREATE OR REPLACE PROCEDURE sp_registrar_signo_vital(
+    IN p_id_encuentro BIGINT,
+    IN p_id_tipo_signo BIGINT,
+    IN p_valor NUMERIC(8,2),
+    IN p_fecha TIMESTAMP,
+    IN p_dispositivo VARCHAR(80),
+    IN p_mongo_serie_nueva CHAR(24),
+    OUT p_id_serie BIGINT,
+    OUT p_mongo_serie_id CHAR(24),
+    OUT p_estado_valor VARCHAR(12)
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_encuentro encuentro%ROWTYPE;
+    v_tipo      tipo_signo_vital%ROWTYPE;
+    v_unidad    VARCHAR(20);
+    v_unidad_tx VARCHAR(20);
+    v_min       NUMERIC;
+    v_max       NUMERIC;
+BEGIN
+    SELECT * INTO v_encuentro FROM encuentro WHERE id_encuentro = p_id_encuentro FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La consulta % no existe.', p_id_encuentro;
+    END IF;
+    IF v_encuentro.estado <> 'abierto' THEN
+        RAISE EXCEPTION 'La consulta % no está abierta; no se pueden registrar signos vitales.', p_id_encuentro;
+    END IF;
+
+    SELECT * INTO v_tipo FROM tipo_signo_vital WHERE id_tipo_signo = p_id_tipo_signo;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El tipo de signo vital % no existe.', p_id_tipo_signo USING COLUMN = 'id_tipo_signo';
+    END IF;
+    SELECT codigo_ucum INTO v_unidad FROM unidad WHERE id_unidad = v_tipo.id_unidad;
+    v_unidad_tx := CASE v_unidad WHEN 'Cel' THEN '°C' WHEN 'mm[Hg]' THEN 'mmHg' WHEN 'kg/m2' THEN 'kg/m²' ELSE v_unidad END;
+
+    IF p_valor IS NULL THEN
+        RAISE EXCEPTION 'Capture el valor del signo vital.' USING COLUMN = 'valor';
+    END IF;
+    -- Límites fisiológicamente posibles (no son rangos de referencia): fuera de ellos es un error de captura
+    SELECT l.minimo, l.maximo INTO v_min, v_max
+    FROM (VALUES ('SPO2', 40, 100), ('FC', 20, 300), ('FR', 4, 80), ('PAS', 40, 300), ('PAD', 20, 200),
+                 ('TEMP', 30, 45), ('PESO', 0.5, 400), ('TALLA', 30, 250), ('IMC', 8, 90), ('GLUCAP', 10, 1000))
+         AS l(codigo, minimo, maximo)
+    WHERE l.codigo = v_tipo.codigo;
+    IF v_min IS NOT NULL AND (p_valor < v_min OR p_valor > v_max) THEN
+        RAISE EXCEPTION '% = % % no es un valor posible (se aceptan de % a % %).',
+            v_tipo.nombre, p_valor, v_unidad_tx, v_min, v_max, v_unidad_tx
+            USING ERRCODE = 'check_violation', COLUMN = 'valor';
+    END IF;
+
+    p_fecha := COALESCE(p_fecha, date_trunc('second', LOCALTIMESTAMP));
+    IF p_fecha < v_encuentro.fecha_inicio THEN
+        RAISE EXCEPTION 'La medición (%) no puede ser anterior al inicio de la consulta (%).',
+            to_char(p_fecha, 'DD/MM/YYYY HH24:MI'), to_char(v_encuentro.fecha_inicio, 'DD/MM/YYYY HH24:MI')
+            USING COLUMN = 'fecha';
+    END IF;
+    IF p_fecha > LOCALTIMESTAMP + INTERVAL '5 minutes' THEN
+        RAISE EXCEPTION 'La medición no puede tener fecha futura.' USING COLUMN = 'fecha';
+    END IF;
+
+    -- Serie existente de la consulta para este signo (bloqueada para que dos capturas no creen dos series)
+    SELECT id_serie, mongo_serie_id INTO p_id_serie, p_mongo_serie_id
+    FROM serie_signos_ref
+    WHERE id_encuentro = p_id_encuentro AND id_tipo_signo = p_id_tipo_signo
+    ORDER BY fecha_inicio DESC LIMIT 1
+    FOR UPDATE;
+
+    IF p_id_serie IS NULL THEN
+        IF p_mongo_serie_nueva IS NULL OR p_mongo_serie_nueva !~ '^[0-9a-f]{24}$' THEN
+            RAISE EXCEPTION 'Falta el ObjectId de MongoDB para la nueva serie.';
+        END IF;
+        INSERT INTO serie_signos_ref (id_encuentro, id_tipo_signo, mongo_serie_id, fecha_inicio, fecha_fin, dispositivo)
+        VALUES (p_id_encuentro, p_id_tipo_signo, p_mongo_serie_nueva, p_fecha, p_fecha, NULLIF(trim(p_dispositivo), ''))
+        RETURNING id_serie, mongo_serie_id INTO p_id_serie, p_mongo_serie_id;
+    ELSE
+        UPDATE serie_signos_ref
+        SET fecha_inicio = LEAST(fecha_inicio, p_fecha),
+            fecha_fin = GREATEST(COALESCE(fecha_fin, fecha_inicio), p_fecha),
+            dispositivo = COALESCE(dispositivo, NULLIF(trim(p_dispositivo), ''))
+        WHERE id_serie = p_id_serie;
+    END IF;
+
+    p_estado_valor := CASE
+        WHEN p_valor < v_tipo.critico_min OR p_valor > v_tipo.critico_max THEN 'critico'
+        WHEN p_valor < v_tipo.ref_min OR p_valor > v_tipo.ref_max THEN 'fuera_rango'
+        ELSE 'normal' END;
+
+    INSERT INTO auditoria (id_usuario, tabla, id_registro, accion, valores_anteriores, valores_nuevos, ip)
+    VALUES (
+        NULLIF(current_setting('app.id_usuario', TRUE), '')::BIGINT,
+        'SIGNO_VITAL',
+        p_id_serie::TEXT,
+        'INSERT',
+        NULL,
+        jsonb_build_object('id_serie', p_id_serie, 'mongo_serie_id', p_mongo_serie_id, 'id_encuentro', p_id_encuentro,
+                           'codigo', v_tipo.codigo, 'valor', p_valor, 'unidad', v_unidad, 'fecha', p_fecha,
+                           'estado', p_estado_valor, 'dispositivo', NULLIF(trim(p_dispositivo), '')),
+        NULLIF(current_setting('app.ip', TRUE), '')::INET
+    );
 END;
 $$;

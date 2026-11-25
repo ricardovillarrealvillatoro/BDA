@@ -999,3 +999,63 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .flash.saliendo { opacity: 0; transform: translateY(-4px); }
 .lista-consultas.catalogo .item-consulta { display: block; line-height: 1.35; }
 .field.con-error .field-help { display: none; }
+
+/* ---------- Signos vitales (templates/signos/_panel.html, static/js/signos.js) ---------- */
+.kpi-unidad { font-size: 12px; font-weight: 500; color: var(--slate-500); }
+
+.graficas-signos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+  margin: 14px 0 8px;
+}
+
+.grafica-signo {
+  min-height: 200px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius);
+  padding: 4px 2px 0;
+  background: #fff;
+}
+
+.signos-form {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--slate-200);
+}
+
+@media (max-width: 900px) {
+  .signos-form { grid-template-columns: 1fr; }
+}
+
+/* ---------- Explicación del copiloto (colección explicaciones de MongoDB) ---------- */
+.explicacion {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.explicacion summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--teal-700);
+}
+
+.explicacion ul {
+  list-style: none;
+  margin: 8px 0 6px;
+  padding: 10px 12px;
+  background: var(--slate-50);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 3px;
+}
+
+.explicacion li { white-space: pre-wrap; }
+
+.aviso-simulado {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--slate-500);
+  font-style: italic;
+}

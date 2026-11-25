@@ -27,6 +27,29 @@
   {% if abierta and not puede_modificar %}<p class="flash warning">Solo el médico tratante o un administrador clínico pueden modificar esta consulta.</p>{% endif %}
 </section>
 
+<section class="card" id="signos">
+  <div class="card-head"><h2 class="card-title">Signos vitales</h2><span class="card-sub">Referencia en PostgreSQL (serie_signos_ref) · mediciones en MongoDB (series_signos)</span></div>
+  {% with historial=False %}{% include "signos/_panel.html" %}{% endwith %}
+  {% if editable and puede_ver('signos.registrar') %}
+  <form method="post" action="{{ url_for('signos.registrar', id_encuentro=enc.id_encuentro) }}" class="form-grid signos-form" data-validar novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="id_tipo_signo">Signo vital</label>
+      <select id="id_tipo_signo" name="id_tipo_signo" required data-mensaje="Seleccione el signo vital.">
+        <option value="">Seleccione…</option>
+        {% for t in tipos_signo %}<option value="{{ t.id_tipo_signo }}">{{ t.nombre }} ({{ t.unidad_txt }})</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="valor_signo">Valor</label>
+      <input id="valor_signo" name="valor" type="number" step="any" required data-mensaje="Capture el valor numérico."></div>
+    <div class="field"><label for="fecha_signo">Fecha y hora</label>
+      <input id="fecha_signo" name="fecha" type="datetime-local" min="{{ enc.fecha_inicio.strftime('%Y-%m-%dT%H:%M') }}">
+      <span class="field-help">Vacío: la hora actual</span></div>
+    <div class="field"><label for="dispositivo_signo">Dispositivo</label>
+      <input id="dispositivo_signo" name="dispositivo" maxlength="80" placeholder="Opcional"></div>
+    <div class="form-actions full"><button class="btn" type="submit">{{ icono('mas', 16) }} Registrar signo vital</button></div>
+  </form>
+  {% endif %}
+</section>
+
 <div class="grid-2">
   <section class="card" id="diagnosticos">
     <div class="card-head"><h2 class="card-title">Diagnósticos</h2><span class="card-sub">Catálogo CIE-10</span></div>
@@ -164,4 +187,8 @@
   </form>
 </section>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/highcharts@12.6.2/highcharts.js"></script>
+<script src="{{ url_for('static', filename='js/signos.js') }}"></script>
 {% endblock %}

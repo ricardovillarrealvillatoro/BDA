@@ -7,6 +7,7 @@ con el seguimiento de las recomendaciones del copiloto clínico (Equipo 06).
 
 - Python 3.10 o superior
 - PostgreSQL 14 o superior (`db/triggers.sql` usa `CREATE OR REPLACE TRIGGER`)
+- MongoDB 6 o superior (signos vitales, metadatos de imagen, variantes genómicas y explicaciones del copiloto)
 - `psql` reciente (17.6, 16.10, 15.14 o 14.19 en adelante): `db/06_datos_prueba.sql` es un volcado de
   `pg_dump` que usa los comandos `\restrict` / `\unrestrict`
 
@@ -44,6 +45,24 @@ pip install -r requirements.txt
    | `triggers.sql` | Auditoría automática de 16 tablas y bitácora inmutable |
    | `consultas.sql` | 12 consultas JOIN y complementarias, cada una con su pregunta, resultado y aplicación (las ejecuta la página *Consultas SQL*), documentadas en [`docs/consultas.md`](docs/consultas.md) |
 
+3. Cargar los datos de MongoDB y sus referencias en PostgreSQL (desde la raíz del proyecto, con el entorno virtual activo):
+
+   ```bash
+   python -m db.mongo_datos_prueba --reiniciar   # --reiniciar borra antes las colecciones; úselo tras recargar PostgreSQL
+   ```
+
+   Crea las colecciones con validación `$jsonSchema` e índices, genera los datos sintéticos, escribe en PostgreSQL los
+   `mongo_*_id` de cada documento y al final verifica que cada referencia tenga su documento y al revés. Sin
+   `--reiniciar` solo agrega lo que falte, así que se puede volver a ejecutar para revisar la integridad.
+
+   | Colección | Referencia en PostgreSQL | Contenido |
+   |---|---|---|
+   | `series_signos` | `serie_signos_ref.mongo_serie_id` | Mediciones de un signo vital en una consulta |
+   | `metadatos_imagen` | `estudio_imagen.mongo_metadatos_id` | Metadatos tipo DICOM del estudio |
+   | `variantes_genomicas` | `estudio_genomico.mongo_variantes_id` | Variantes y diplotipos (estructura flexible) |
+   | `explicaciones` | `recomendacion.mongo_explicacion_id` | Razonamiento paso a paso de cada recomendación |
+   | `evidencias` | `evidencia.mongo_doc_id` | Datos crudos usados por una condición |
+
 ## Configuración
 
 La conexión se toma de variables de entorno (`app/db.py`); los valores por defecto sirven para una instalación local:
@@ -55,6 +74,8 @@ La conexión se toma de variables de entorno (`app/db.py`); los valores por defe
 | `DB_USER` | `medassist_app` | Usuario |
 | `DB_PASSWORD` | *(vacía)* | Contraseña del usuario |
 | `SECRET_KEY` | `dev-cambiar-esta-clave` | Firma de la sesión de Flask; cámbiela fuera de desarrollo |
+| `MONGO_URI` | `mongodb://localhost:27017` | Servidor de MongoDB |
+| `MONGO_DB` | `medassist` | Base de MongoDB |
 
 ```bash
 export DB_PASSWORD='cambie-esta-clave'   # Windows (PowerShell): $env:DB_PASSWORD = '...'
@@ -88,6 +109,9 @@ main.py              App Flask, registro de Blueprints, filtros y páginas de er
 app/
   auth.py            Inicio de sesión, permisos por rol (PERMISOS) y token CSRF
   db.py              Conexión a PostgreSQL (psycopg 3)
+  mongo.py           Conexión a MongoDB, esquema de las colecciones y verificación de referencias
+  signos.py          Captura de signos vitales y lectura de sus series para las gráficas
+  explicaciones.py   Explicación de cada recomendación (se guarda en MongoDB)
   panel.py           Panel principal: espacio del médico y tablero general
   pacientes.py       CRUD de pacientes
   medicos.py         CRUD de médicos y especialidades

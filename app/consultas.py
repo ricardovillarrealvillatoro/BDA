@@ -2,6 +2,8 @@ import psycopg
 from flask import Blueprint, abort, render_template, request, redirect, url_for, flash, session
 from app.db import conectar, mensaje_error
 from app.auth import login_required, tiene_rol
+from app.explicaciones import explicaciones_de
+from app.signos import datos_grafica, obtener_signos, tipos_signo
 
 bp = Blueprint('consultas', __name__, url_prefix='/consultas')
 
@@ -179,7 +181,7 @@ def obtener_ordenes(cur, id_encuentro):
 def obtener_recomendaciones(cur, id_encuentro):
     # Recomendaciones del copiloto con su regla, protocolo, decisión y la evidencia que usó cada una
     cur.execute("""
-        SELECT r.id_recomendacion, r.prioridad_asignada, r.texto_generado, r.fecha_hora,
+        SELECT r.id_recomendacion, r.prioridad_asignada, r.texto_generado, r.fecha_hora, r.mongo_explicacion_id,
                rc.codigo AS regla, rc.nombre AS regla_nombre, vr.numero_version, vr.tipo_accion,
                pa.nombre AS farmaco_objetivo, pt.codigo AS protocolo, vp.version AS version_protocolo,
                dm.tipo AS decision, dm.justificacion, dm.accion_final, dm.fecha_hora AS fecha_decision,
@@ -212,8 +214,11 @@ def obtener_recomendaciones(cur, id_encuentro):
         WHERE r.id_encuentro = %s ORDER BY ev.id_recomendacion, g.orden, cr.orden
     """, (id_encuentro,))
     evidencia = cur.fetchall()
+    # Razonamiento completo guardado en MongoDB (colección explicaciones)
+    explicaciones = explicaciones_de(recomendaciones)
     for rec in recomendaciones:
         rec['evidencia'] = [e for e in evidencia if e['id_recomendacion'] == rec['id_recomendacion']]
+        rec['explicacion'] = explicaciones.get(rec['id_recomendacion'])
     return recomendaciones
 
 
@@ -231,6 +236,10 @@ def detalle(id_encuentro):
             cur.execute("SELECT * FROM vw_contexto_clinico WHERE id_paciente = %s ORDER BY fecha DESC NULLS LAST, fuente", (enc['id_paciente'],))
             contexto = cur.fetchall()
 
+            # Signos vitales: referencias en PostgreSQL, mediciones en MongoDB
+            signos = obtener_signos(cur, id_encuentro=id_encuentro)
+            tipos_signo_lista = tipos_signo(cur)
+
             cur.execute("SELECT codigo_cie10, descripcion FROM catalogo_cie10 ORDER BY codigo_cie10")
             cie10 = cur.fetchall()
             cur.execute("SELECT id_medicamento, nombre_comercial || ' · ' || presentacion AS nombre FROM medicamento ORDER BY nombre_comercial")
@@ -245,6 +254,7 @@ def detalle(id_encuentro):
     return render_template('consultas/detalle.html', enc=enc, diagnosticos=diagnosticos, cie10=cie10,
                            prescripciones=prescripciones, ordenes=ordenes, recomendaciones=recomendaciones, contexto=contexto,
                            medicamentos=medicamentos, unidades=unidades, vias=vias, pruebas=pruebas,
+                           signos=signos, grafica_signos=datos_grafica(signos), tipos_signo=tipos_signo_lista,
                            puede_modificar=puede_modificar(enc), ESTADO_CONSULTA=ESTADO_CONSULTA,
                            TIPO_CONSULTA=TIPO_CONSULTA, ESTADO_RESULTADO=ESTADO_RESULTADO)
 
