@@ -160,7 +160,9 @@ BEGIN
 END;
 $$;
 
--- Decisión del médico sobre una recomendación del copiloto (una por recomendación).
+-- Decisión del médico sobre una recomendación del copiloto: una sola por recomendación y solo del
+-- médico tratante de la consulta abierta. La fila de la recomendación se bloquea para que dos envíos
+-- simultáneos no registren dos decisiones (además de la restricción UNIQUE de decision_medica).
 CREATE OR REPLACE PROCEDURE sp_registrar_decision_medica(
     IN p_id_recomendacion BIGINT,
     IN p_id_medico BIGINT,
@@ -169,9 +171,49 @@ CREATE OR REPLACE PROCEDURE sp_registrar_decision_medica(
     IN p_accion_final TEXT DEFAULT NULL
 )
 LANGUAGE plpgsql AS $$
+DECLARE
+    v_enc      encuentro%ROWTYPE;
+    v_decision RECORD;
 BEGIN
+    SELECT e.* INTO v_enc
+    FROM recomendacion r JOIN encuentro e ON r.id_encuentro = e.id_encuentro
+    WHERE r.id_recomendacion = p_id_recomendacion
+    FOR UPDATE OF r;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La recomendación % no existe.', p_id_recomendacion;
+    END IF;
+
+    SELECT d.tipo, d.fecha_hora, u.nombre || ' ' || u.apellido_paterno AS medico INTO v_decision
+    FROM decision_medica d JOIN usuario u ON d.id_medico = u.id_usuario
+    WHERE d.id_recomendacion = p_id_recomendacion;
+    IF FOUND THEN
+        RAISE EXCEPTION 'La recomendación % ya fue respondida (%) por % el %; no se registró otra decisión.',
+            p_id_recomendacion, v_decision.tipo, v_decision.medico, to_char(v_decision.fecha_hora, 'DD/MM/YYYY HH24:MI')
+            USING ERRCODE = 'unique_violation';
+    END IF;
+
+    IF v_enc.estado <> 'abierto' THEN
+        RAISE EXCEPTION 'La consulta % ya no está abierta; no se pueden registrar decisiones.', v_enc.id_encuentro;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM medico m JOIN usuario u ON m.id_medico = u.id_usuario
+                   WHERE m.id_medico = p_id_medico AND u.activo) THEN
+        RAISE EXCEPTION 'Solo un médico activo puede decidir sobre una recomendación.';
+    END IF;
+    IF p_id_medico <> v_enc.id_medico THEN
+        RAISE EXCEPTION 'Solo el médico tratante de la consulta % puede decidir sobre sus recomendaciones.', v_enc.id_encuentro;
+    END IF;
+    IF p_tipo IS NULL OR p_tipo NOT IN ('aceptada', 'rechazada', 'modificada') THEN
+        RAISE EXCEPTION 'Elija si acepta, modifica o rechaza la recomendación.' USING COLUMN = 'tipo';
+    END IF;
+    IF length(trim(COALESCE(p_justificacion, ''))) < 10 THEN
+        RAISE EXCEPTION 'La justificación es obligatoria (mínimo 10 caracteres).' USING COLUMN = 'justificacion';
+    END IF;
+    IF p_tipo = 'modificada' AND NULLIF(trim(p_accion_final), '') IS NULL THEN
+        RAISE EXCEPTION 'Describa la acción final que tomó en lugar de la sugerencia.' USING COLUMN = 'accion_final';
+    END IF;
+
     INSERT INTO decision_medica (id_recomendacion, id_medico, tipo, justificacion, accion_final, fecha_hora)
-    VALUES (p_id_recomendacion, p_id_medico, p_tipo, p_justificacion, p_accion_final, NOW());
+    VALUES (p_id_recomendacion, p_id_medico, p_tipo, trim(p_justificacion), NULLIF(trim(p_accion_final), ''), NOW());
 END;
 $$;
 

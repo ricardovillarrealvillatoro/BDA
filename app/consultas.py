@@ -14,6 +14,7 @@ bp = Blueprint('consultas', __name__, url_prefix='/consultas')
 TIPO_CONSULTA = {'consulta': 'Consulta médica', 'urgencia': 'Urgencia', 'hospitalizacion': 'Hospitalización'}
 ESTADO_CONSULTA = {'abierto': 'Abierta', 'cerrado': 'Cerrada', 'cancelado': 'Cancelada'}
 ESTADO_RESULTADO = {'normal': 'Normal', 'fuera_rango': 'Fuera de rango', 'critico': 'Crítico', 'sin_rango': 'Sin rango'}
+DECISIONES = {'aceptada': 'aceptada', 'modificada': 'modificada', 'rechazada': 'rechazada'}
 
 @bp.route('/')
 @login_required
@@ -420,18 +421,33 @@ def crear_orden(id_encuentro):
 @bp.route('/recomendacion/<int:id_recomendacion>/decidir', methods=['POST'])
 @login_required
 def decidir(id_recomendacion):
+    # La decisión final es del médico: aceptar, modificar o rechazar, siempre con justificación.
+    # Se valida aquí para dar mensajes claros y de nuevo en sp_registrar_decision_medica (y con UNIQUE en la tabla).
     tipo = request.form.get('tipo')
     justificacion = request.form.get('justificacion', '').strip()
     accion_final = request.form.get('accion_final', '').strip() or None
     with conectar() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id_encuentro FROM recomendacion WHERE id_recomendacion = %s", (id_recomendacion,))
+            cur.execute("""
+                SELECT r.id_encuentro, d.tipo AS decision, d.fecha_hora, u.nombre || ' ' || u.apellido_paterno AS medico
+                FROM recomendacion r
+                LEFT JOIN decision_medica d ON r.id_recomendacion = d.id_recomendacion
+                LEFT JOIN usuario u ON d.id_medico = u.id_usuario
+                WHERE r.id_recomendacion = %s
+            """, (id_recomendacion,))
             rec = cur.fetchone()
     if not rec:
         abort(404)
     id_encuentro = rec['id_encuentro']
 
-    if tipo == 'modificada' and not accion_final:
+    if rec['decision']:
+        flash(f"Esta recomendación ya fue respondida ({rec['decision']}) por {rec['medico']} el "
+              f"{rec['fecha_hora']:%d/%m/%Y %H:%M}; no se registró otra decisión.", "warning")
+    elif tipo not in DECISIONES:
+        flash("Elija si acepta, modifica o rechaza la recomendación.", "error")
+    elif len(justificacion) < 10:
+        flash("La justificación es obligatoria (mínimo 10 caracteres).", "error")
+    elif tipo == 'modificada' and not accion_final:
         flash("Describa la acción final que tomó en lugar de la sugerencia.", "error")
     else:
         try:
@@ -440,7 +456,12 @@ def decidir(id_recomendacion):
                     if validar_modificable(cur, id_encuentro):
                         cur.execute("CALL sp_registrar_decision_medica(%s, %s, %s, %s, %s)",
                                     (id_recomendacion, session['id_usuario'], tipo, justificacion, accion_final))
-                        flash("Decisión registrada.", "success")
+                        flash(f"Decisión registrada: recomendación {DECISIONES[tipo]}.", "success")
+        except psycopg.errors.UniqueViolation as e:
+            # Otro envío registró la decisión antes que este (doble clic, dos pestañas)
+            mensaje = mensaje_error(e)
+            flash(mensaje if 'ya fue respondida' in mensaje
+                  else "Esta recomendación ya fue respondida; no se registró otra decisión.", "warning")
         except psycopg.Error as e:
             flash(f"Error al registrar la decisión: {mensaje_error(e)}", "error")
 

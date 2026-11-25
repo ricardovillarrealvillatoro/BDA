@@ -192,3 +192,16 @@ $$;
 CREATE OR REPLACE TRIGGER tg_evidencia_valida
     BEFORE INSERT ON evidencia
     FOR EACH ROW EXECUTE FUNCTION fn_evidencia_valida();
+
+-- La decisión del médico es definitiva: no se modifica ni se borra (una recomendación ya atendida
+-- no se puede volver a responder; la restricción UNIQUE de decision_medica impide una segunda decisión)
+CREATE OR REPLACE FUNCTION fn_decision_inmutable() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Las decisiones médicas son definitivas: no se pueden modificar ni eliminar (% no permitido).', TG_OP;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER tg_decision_inmutable
+    BEFORE UPDATE OR DELETE ON decision_medica
+    FOR EACH ROW EXECUTE FUNCTION fn_decision_inmutable();
