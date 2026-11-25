@@ -7,6 +7,7 @@ from app.db import conectar, mensaje_error
 from app.auth import login_required, tiene_rol
 from app.signos import obtener_signos, datos_grafica
 from app.estudios import obtener_genomica, obtener_imagen
+from app.acceso import acceso_total, filtro_pacientes, verificar_paciente
 
 bp = Blueprint('pacientes', __name__, url_prefix='/pacientes')
 
@@ -50,8 +51,9 @@ def lista():
     tam = 15
     offset = (pagina - 1) * tam
 
-    sql = "SELECT * FROM vw_pacientes_ultima_consulta WHERE 1=1"
-    params = []
+    # Un médico ve solo a sus pacientes (app/acceso.py); el administrador y el auditor, a todos
+    filtro, params = filtro_pacientes('vw_pacientes_ultima_consulta.id_paciente')
+    sql = "SELECT * FROM vw_pacientes_ultima_consulta WHERE 1=1" + filtro
 
     if q:
         sql += " AND (nombre_completo ILIKE %s OR curp ILIKE %s)"
@@ -79,6 +81,7 @@ def lista():
 @bp.route('/<int:id_paciente>')
 @login_required
 def detalle(id_paciente):
+    verificar_paciente(id_paciente, 'expediente')
     with conectar() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT *, EXTRACT(YEAR FROM age(fecha_nacimiento)) AS edad FROM paciente WHERE id_paciente = %s", (id_paciente,))
@@ -202,6 +205,9 @@ def nuevo():
                         )
                         id_paciente = cur.fetchone()['p_id_paciente']
                 flash("Paciente registrado correctamente.", "success")
+                if not acceso_total():
+                    # El médico ve el expediente cuando lo atiende: se le lleva a abrir su primera consulta
+                    return redirect(url_for('consultas.nueva', paciente=id_paciente))
                 return redirect(url_for('pacientes.detalle', id_paciente=id_paciente))
             except psycopg.Error as e:
                 # El SP marca la CURP repetida y la fecha futura con USING COLUMN; ese error va junto al campo
@@ -217,6 +223,7 @@ def nuevo():
 @bp.route('/<int:id_paciente>/editar', methods=['GET', 'POST'])
 @login_required
 def editar(id_paciente):
+    verificar_paciente(id_paciente, 'edicion')
     with conectar() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM paciente WHERE id_paciente = %s", (id_paciente,))

@@ -1,5 +1,5 @@
 -- =====================================================================
--- MedAssist · Procedimientos almacenados (30, se invocan con CALL desde Flask)
+-- MedAssist · Procedimientos almacenados (31, se invocan con CALL desde Flask)
 -- Documentación completa (parámetros, tablas, reglas, excepciones, ejemplos y
 -- resultados obtenidos): docs/procedimientos.md
 -- =====================================================================
@@ -1074,5 +1074,27 @@ BEGIN
     RETURNING id_estudio_genomico INTO p_id_estudio_genomico;
     UPDATE detalle_orden SET estado = 'reportada' WHERE id_detalle = p_id_detalle;
     CALL sp_actualizar_estado_orden(d.id_orden);
+END;
+$$;
+
+-- Decide si el usuario de la sesión (app.id_usuario) puede ver el expediente del paciente y deja el
+-- intento en bitacora_acceso, permitido o no, con la IP de la petición (app.ip).
+CREATE OR REPLACE PROCEDURE sp_registrar_acceso(
+    IN p_id_paciente BIGINT,
+    IN p_id_encuentro BIGINT,
+    IN p_recurso VARCHAR(20),
+    OUT p_permitido BOOLEAN
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_usuario BIGINT := NULLIF(current_setting('app.id_usuario', TRUE), '')::BIGINT;
+BEGIN
+    IF v_usuario IS NULL THEN
+        RAISE EXCEPTION 'No hay usuario en la sesión de la base de datos.';
+    END IF;
+    p_permitido := fn_puede_ver_paciente(v_usuario, p_id_paciente);
+    INSERT INTO bitacora_acceso (id_usuario, id_paciente, id_encuentro, recurso, permitido, ip)
+    VALUES (v_usuario, p_id_paciente, p_id_encuentro, p_recurso, p_permitido,
+            NULLIF(current_setting('app.ip', TRUE), '')::INET);
 END;
 $$;

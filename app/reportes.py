@@ -3,6 +3,7 @@ from datetime import datetime
 from flask import Blueprint, abort, render_template, request
 from app.db import conectar
 from app.auth import login_required
+from app.acceso import filtro_pacientes, verificar_encuentro, verificar_paciente
 from app.consultas import (obtener_encuentro, obtener_diagnosticos, obtener_prescripciones, obtener_ordenes,
                            obtener_recomendaciones)
 
@@ -15,15 +16,18 @@ def inicio():
     q = request.args.get('q', '').strip()
     id_paciente = request.args.get('paciente', type=int)
     pacientes, paciente, consultas = [], None, []
+    if id_paciente:
+        verificar_paciente(id_paciente, 'informe')
 
     with conectar() as conn:
         with conn.cursor() as cur:
             if len(q) >= 2:
-                cur.execute("""
+                filtro, extra = filtro_pacientes('vw_pacientes_ultima_consulta.id_paciente')
+                cur.execute(f"""
                     SELECT * FROM vw_pacientes_ultima_consulta
-                    WHERE nombre_completo ILIKE %s OR curp ILIKE %s
+                    WHERE (nombre_completo ILIKE %s OR curp ILIKE %s){filtro}
                     ORDER BY nombre_completo LIMIT 20
-                """, (f"%{q}%", f"%{q}%"))
+                """, [f"%{q}%", f"%{q}%"] + extra)
                 pacientes = cur.fetchall()
 
             if id_paciente:
@@ -51,6 +55,7 @@ def inicio():
 @bp.route('/consulta/<int:id_encuentro>')
 @login_required
 def consulta(id_encuentro):
+    verificar_encuentro(id_encuentro, 'informe')
     with conectar() as conn:
         with conn.cursor() as cur:
             enc = obtener_encuentro(cur, id_encuentro)

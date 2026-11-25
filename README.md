@@ -74,7 +74,9 @@ La conexión se toma de variables de entorno (`app/db.py`); los valores por defe
 | `DB_NAME` | `medassist` | Base de datos |
 | `DB_USER` | `medassist_app` | Usuario |
 | `DB_PASSWORD` | *(vacía)* | Contraseña del usuario |
-| `SECRET_KEY` | `dev-cambiar-esta-clave` | Firma de la sesión de Flask; cámbiela fuera de desarrollo |
+| `FLASK_ENV` | `development` | `production` exige `SECRET_KEY` segura y activa cookies `Secure` + `SameSite=Strict` y HSTS (`app/seguridad.py`) |
+| `SECRET_KEY` | `dev-cambiar-esta-clave` (solo en desarrollo) | Firma de la sesión. En producción es obligatoria: 32+ caracteres aleatorios (`python -c "import secrets; print(secrets.token_hex(32))"`) o la app no arranca |
+| `PROXY_FIX` | *(vacía)* | `1` detrás de nginx: toma la IP real y el esquema https de `X-Forwarded-*` (la auditoría registra la IP del cliente) |
 | `MONGO_URI` | `mongodb://localhost:27017` | Servidor de MongoDB |
 | `MONGO_DB` | `medassist` | Base de MongoDB |
 
@@ -122,6 +124,8 @@ main.py              App Flask, registro de Blueprints, filtros y páginas de er
 app/
   auth.py            Inicio de sesión, permisos por rol (PERMISOS) y token CSRF
   db.py              Conexión a PostgreSQL (psycopg 3)
+  seguridad.py       SECRET_KEY, cookies y encabezados según FLASK_ENV
+  acceso.py          Autorización por paciente y bitácora de consultas (bitacora_acceso)
   mongo.py           Conexión a MongoDB, esquema de las colecciones y verificación de referencias
   signos.py          Captura de signos vitales y lectura de sus series para las gráficas
   explicaciones.py   Explicación de cada recomendación (se guarda en MongoDB)

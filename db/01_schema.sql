@@ -482,3 +482,18 @@ CREATE TABLE decision_medica (
   fecha_hora                 TIMESTAMP NOT NULL DEFAULT now(),
   CONSTRAINT ck_decision_modificada CHECK (tipo <> 'modificada' OR accion_final IS NOT NULL)
 );
+
+-- Bitácora de consultas: quién abrió qué expediente, consulta o informe, desde qué IP y si tenía permiso.
+-- Solo se inserta (sp_registrar_acceso); los triggers impiden modificarla o borrarla.
+CREATE TABLE bitacora_acceso (
+  id_acceso    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id_usuario   BIGINT      NOT NULL REFERENCES usuario(id_usuario),
+  id_paciente  BIGINT      NOT NULL REFERENCES paciente(id_paciente),
+  id_encuentro BIGINT      REFERENCES encuentro(id_encuentro),
+  recurso      VARCHAR(20) NOT NULL CHECK (recurso IN ('expediente','edicion','consulta','recomendacion','informe','laboratorio')),
+  permitido    BOOLEAN     NOT NULL,
+  ip           INET,
+  fecha_hora   TIMESTAMP   NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_bitacora_acceso_paciente ON bitacora_acceso (id_paciente, fecha_hora DESC);
+CREATE INDEX ix_bitacora_acceso_usuario  ON bitacora_acceso (id_usuario, fecha_hora DESC);

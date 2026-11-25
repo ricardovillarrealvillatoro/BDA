@@ -102,3 +102,46 @@ def exportar():
     nombre = f"auditoria_{datetime.now():%Y%m%d_%H%M}.csv"
     return Response(salida.getvalue(), mimetype='text/csv',
                     headers={'Content-Disposition': f'attachment; filename="{nombre}"'})
+
+
+@bp.route('/accesos')
+@login_required
+def accesos():
+    # Bitácora de consultas (bitacora_acceso): quién abrió qué expediente, con qué resultado y desde qué IP
+    f = {k: request.args.get(k, '').strip() for k in ('usuario', 'paciente', 'resultado', 'desde', 'hasta')}
+    sql = """
+        SELECT b.*, u.username, p.nombre || ' ' || p.apellido_paterno AS paciente, p.curp
+        FROM bitacora_acceso b
+        JOIN usuario u ON b.id_usuario = u.id_usuario
+        JOIN paciente p ON b.id_paciente = p.id_paciente
+        WHERE 1=1
+    """
+    params = []
+    if f['usuario']:
+        sql += " AND u.username ILIKE %s"
+        params.append(f"%{f['usuario']}%")
+    if f['paciente']:
+        sql += " AND (p.nombre || ' ' || p.apellido_paterno ILIKE %s OR p.curp ILIKE %s)"
+        params.extend([f"%{f['paciente']}%", f"%{f['paciente']}%"])
+    if f['resultado'] in ('permitido', 'denegado'):
+        sql += " AND b.permitido = %s"
+        params.append(f['resultado'] == 'permitido')
+    if f['desde']:
+        sql += " AND b.fecha_hora >= %s"
+        params.append(f['desde'])
+    if f['hasta']:
+        sql += " AND b.fecha_hora < %s::date + 1"
+        params.append(f['hasta'])
+    pagina = request.args.get("pagina", 1, type=int)
+    tam = 30
+    with conectar() as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) FROM ({sql}) AS c_tbl", params)
+            total = cur.fetchone()['count']
+            cur.execute(sql + " ORDER BY b.fecha_hora DESC, b.id_acceso DESC LIMIT %s OFFSET %s",
+                        params + [tam, (pagina - 1) * tam])
+            filas = cur.fetchall()
+            cur.execute("SELECT count(*) FILTER (WHERE NOT permitido) AS denegados, count(*) AS total FROM bitacora_acceso")
+            conteo = cur.fetchone()
+    return render_template('auditoria/accesos.html', filas=filas, total=total, pagina=pagina, tam=tam,
+                           conteo=conteo, **f)

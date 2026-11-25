@@ -440,3 +440,16 @@ LANGUAGE sql STABLE AS $$
     FROM base
     GROUP BY GROUPING SETS ((id_medico, medico), (id_regla, regla, regla_nombre), (periodo), (prioridad_asignada), ())
 $$;
+
+-- =====================================================================
+-- Autorización por paciente: el administrador clínico y el auditor ven todos los expedientes;
+-- un médico, solo los de los pacientes a los que atiende o atendió como médico tratante.
+-- =====================================================================
+CREATE OR REPLACE FUNCTION fn_puede_ver_paciente(p_id_usuario BIGINT, p_id_paciente BIGINT)
+RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM usuario_rol ur JOIN rol r ON ur.id_rol = r.id_rol
+                   JOIN usuario u ON ur.id_usuario = u.id_usuario
+                   WHERE ur.id_usuario = p_id_usuario AND u.activo AND r.nombre IN ('admin_clinico', 'auditor'))
+        OR EXISTS (SELECT 1 FROM encuentro e JOIN usuario u ON e.id_medico = u.id_usuario
+                   WHERE e.id_paciente = p_id_paciente AND e.id_medico = p_id_usuario AND u.activo)
+$$;

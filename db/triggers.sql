@@ -267,3 +267,11 @@ CREATE OR REPLACE TRIGGER tg_grupo_en_borrador
 CREATE OR REPLACE TRIGGER tg_condicion_en_borrador
     BEFORE INSERT OR UPDATE OR DELETE ON condicion_regla
     FOR EACH ROW EXECUTE FUNCTION fn_contenido_regla_en_borrador();
+
+-- La bitácora de consultas también es de solo lectura
+CREATE OR REPLACE TRIGGER tg_bitacora_acceso_inmutable
+    BEFORE UPDATE OR DELETE ON bitacora_acceso
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_inmutable();
+CREATE OR REPLACE TRIGGER tg_bitacora_acceso_sin_truncate
+    BEFORE TRUNCATE ON bitacora_acceso
+    FOR EACH STATEMENT EXECUTE FUNCTION fn_auditoria_inmutable();

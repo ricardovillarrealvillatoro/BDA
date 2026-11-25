@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "partials/_macros.html" import badge, paginacion %}
+{% block title %}Accesos a expedientes{% endblock %}
+{% block subtitulo %}<div class="sub">Bitácora de consultas (bitacora_acceso): quién abrió qué expediente, consulta o informe · solo lectura</div>{% endblock %}
+{% block acciones %}<a class="btn sec" href="{{ url_for('auditoria.inicio') }}">← Cambios en los datos</a>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="kpis">
+    <div class="kpi"><span class="kpi-label">Accesos registrados</span><span class="kpi-value">{{ conteo.total }}</span></div>
+    <div class="kpi"><span class="kpi-label">Denegados</span><span class="kpi-value">{{ conteo.denegados }}</span><span class="kpi-note critico">intentos sin permiso sobre el paciente</span></div>
+  </div>
+</section>
+<section class="card">
+  <form class="filtros" method="get">
+    <div class="field"><label for="usuario">Usuario</label><input id="usuario" name="usuario" value="{{ usuario }}" maxlength="40"></div>
+    <div class="field grow"><label for="paciente">Paciente o CURP</label><input id="paciente" name="paciente" value="{{ paciente }}" maxlength="80"></div>
+    <div class="field"><label for="resultado">Resultado</label>
+      <select id="resultado" name="resultado"><option value="">Todos</option>
+        <option value="permitido" {{ 'selected' if resultado == 'permitido' }}>Permitidos</option>
+        <option value="denegado" {{ 'selected' if resultado == 'denegado' }}>Denegados</option></select></div>
+    <div class="field"><label for="desde">Desde</label><input id="desde" name="desde" type="date" value="{{ desde }}"></div>
+    <div class="field"><label for="hasta">Hasta</label><input id="hasta" name="hasta" type="date" value="{{ hasta }}"></div>
+    <button class="btn sec" type="submit">{{ icono('buscar', 16) }} Filtrar</button>
+  </form>
+  <div class="table-wrap"><table class="tabla">
+    <thead><tr><th>#</th><th>Fecha</th><th>Usuario</th><th>IP</th><th>Paciente</th><th>Recurso</th><th>Resultado</th></tr></thead>
+    <tbody>
+    {% for a in filas %}
+      <tr><td class="mono small">{{ a.id_acceso }}</td><td class="small">{{ a.fecha_hora|fechahora }}</td><td>{{ a.username }}</td>
+          <td class="mono small">{{ a.ip or '—' }}</td>
+          <td>{{ a.paciente }}<br><span class="small muted mono">{{ a.curp }}</span></td>
+          <td>{{ a.recurso }}{% if a.id_encuentro %} <span class="small muted">· consulta #{{ a.id_encuentro }}</span>{% endif %}</td>
+          <td>{{ badge('teal', 'Permitido') if a.permitido else badge('red', 'Denegado') }}</td></tr>
+    {% else %}<tr><td colspan="7"><div class="vacio">Sin accesos con estos filtros.</div></td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {{ paginacion(total, pagina, tam, 'auditoria.accesos') }}
+</section>
+{% endblock %}

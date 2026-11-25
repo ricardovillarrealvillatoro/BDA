@@ -2,7 +2,8 @@
 {% from "partials/_macros.html" import badge, paginacion %}
 {% block title %}Auditoría{% endblock %}
 {% block subtitulo %}<div class="sub">Bitácora inmutable llenada por triggers · solo lectura</div>{% endblock %}
-{% block acciones %}<a class="btn sec" href="{{ url_for('auditoria.exportar', **request.args.to_dict()) }}">{{ icono('descargar', 16) }} Exportar CSV</a>{% endblock %}
+{% block acciones %}<a class="btn sec" href="{{ url_for('auditoria.accesos') }}">Accesos a expedientes</a>
+<a class="btn sec" href="{{ url_for('auditoria.exportar', **request.args.to_dict()) }}">{{ icono('descargar', 16) }} Exportar CSV</a>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="card-head"><h2 class="card-title">Actividad por usuario</h2><span class="card-sub">v_auditoria_por_usuario</span></div>

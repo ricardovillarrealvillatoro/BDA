@@ -6,6 +6,7 @@ from app.auth import login_required, tiene_rol
 from app.explicaciones import explicaciones_de
 from app.signos import datos_grafica, obtener_signos, tipos_signo
 from app import motor
+from app.acceso import filtro_pacientes, verificar_encuentro, verificar_recomendacion
 from app.mongo import mongo, oid
 from app.estudios import LABORATORIO_FICTICIO, TIPO_GENOMICO, obtener_imagen
 
@@ -26,8 +27,9 @@ def lista():
     tam = 15
     offset = (pagina - 1) * tam
 
-    sql = "SELECT * FROM vw_historial_consultas_medico WHERE 1=1"
-    params = []
+    # Un médico ve solo las consultas de sus pacientes (app/acceso.py)
+    filtro, params = filtro_pacientes('vw_historial_consultas_medico.id_paciente')
+    sql = "SELECT * FROM vw_historial_consultas_medico WHERE 1=1" + filtro
 
     if q:
         sql += " AND (paciente ILIKE %s OR curp ILIKE %s OR motivo ILIKE %s)"
@@ -305,6 +307,7 @@ ORIGEN_EVIDENCIA = [('id_resultado', 'resultado'), ('id_diagnostico', 'diagnosti
 @bp.route('/recomendacion/<int:id_recomendacion>')
 @login_required
 def recomendacion(id_recomendacion):
+    verificar_recomendacion(id_recomendacion)
     with conectar() as conn:
         with conn.cursor() as cur:
             rec = detalle_recomendacion(cur, id_recomendacion)
@@ -319,6 +322,7 @@ def evaluacion(id_encuentro):
     def ids(nombre):
         return [int(x) for x in request.args.get(nombre, '').split(',') if x.strip().isdigit()][:20]
     generadas, actualizadas = ids('generadas'), ids('actualizadas')
+    verificar_encuentro(id_encuentro)
     with conectar() as conn:
         with conn.cursor() as cur:
             enc = obtener_encuentro(cur, id_encuentro)
@@ -330,6 +334,7 @@ def evaluacion(id_encuentro):
 @bp.route('/<int:id_encuentro>')
 @login_required
 def detalle(id_encuentro):
+    verificar_encuentro(id_encuentro)
     with conectar() as conn:
         with conn.cursor() as cur:
             enc = obtener_encuentro(cur, id_encuentro)

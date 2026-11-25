@@ -62,7 +62,7 @@ def test_si_la_evaluacion_falla_el_dato_capturado_se_conserva(nav, bd, apagar_mo
 
 
 def test_detalle_de_una_recomendacion_de_los_datos_de_prueba(nav, bd, navegador):
-    nav.login('helen.rostova')
+    nav.login('admin')
     rec = bd.execute("SELECT * FROM recomendacion WHERE id_recomendacion = 5").fetchone()
     pagina = nav.get('/consultas/recomendacion/5').get_data(as_text=True)
     assert 'Recomendación #5' in pagina and 'Recomendación de los datos de prueba' in pagina
@@ -74,6 +74,8 @@ def test_detalle_de_una_recomendacion_de_los_datos_de_prueba(nav, bd, navegador)
     auditor = navegador().login('auditor')
     assert auditor.get('/consultas/recomendacion/5').status_code == 200
     assert nav.get('/consultas/recomendacion/999999').status_code == 404
+    # La consulta 6 no es de un paciente de helen.rostova: no puede ver la recomendación
+    assert navegador().login('helen.rostova').get('/consultas/recomendacion/5').status_code == 403
 
 
 def test_la_pantalla_de_evaluacion_solo_muestra_recomendaciones_de_su_consulta(nav):

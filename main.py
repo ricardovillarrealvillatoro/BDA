@@ -1,4 +1,3 @@
-import os
 import psycopg
 from pymongo.errors import ServerSelectionTimeoutError
 from flask import Flask, render_template
@@ -16,9 +15,12 @@ from app.reportes import bp as reportes_bp
 from app.signos import bp as signos_bp
 from app.reglas import bp as reglas_bp
 from app.estudios import bp as estudios_bp
+from app import seguridad
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-cambiar-esta-clave")
+# SECRET_KEY, cookies de sesión y encabezados según FLASK_ENV (app/seguridad.py).
+# En producción sin una SECRET_KEY segura la aplicación no arranca.
+seguridad.configurar(app)
 
 # Registro de Blueprints
 app.register_blueprint(auth_bp)
@@ -104,4 +106,5 @@ def filtro_num(val):
     return f"{val:,.2f}".rstrip('0').rstrip('.')
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    # Servidor de desarrollo; en producción se usa un servidor WSGI (gunicorn) detrás de nginx
+    app.run(debug=app.config['ENTORNO'] != 'production')

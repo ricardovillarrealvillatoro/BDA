@@ -5,6 +5,7 @@ from app.consultas import (obtener_encuentro, obtener_diagnosticos, obtener_pres
                            obtener_recomendaciones, puede_modificar)
 from app.rendimiento import CONTEOS
 from app.signos import obtener_signos
+from app.acceso import acceso_total
 
 bp = Blueprint('panel', __name__)
 
@@ -12,7 +13,7 @@ bp = Blueprint('panel', __name__)
 @login_required
 def inicio():
     # El médico ve su espacio clínico; los demás roles (y el admin con ?vista=general) el tablero general
-    if tiene_rol('medico') and request.args.get('vista') != 'general':
+    if tiene_rol('medico') and (request.args.get('vista') != 'general' or not acceso_total()):
         return espacio_medico()
     return tablero_general()
 

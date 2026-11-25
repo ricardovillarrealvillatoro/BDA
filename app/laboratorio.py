@@ -1,8 +1,9 @@
 import psycopg
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session
+from flask import Blueprint, abort, render_template, request, redirect, url_for, flash, session
 from app.db import conectar, mensaje_error
 from app import motor
 from app.auth import login_required
+from app.acceso import filtro_pacientes, verificar_paciente
 
 # Mismo prefijo que la ruta /lab que existía en main.py
 bp = Blueprint('laboratorio', __name__, url_prefix='/lab')
@@ -19,8 +20,9 @@ def inicio():
     offset = (pagina - 1) * tam
 
     # Resultados interpretados con la vista vw_resultados_laboratorio (db/views.sql)
-    sql = "SELECT * FROM vw_resultados_laboratorio WHERE id_resultado IS NOT NULL"
-    params = []
+    # Un médico ve solo los resultados y pendientes de sus pacientes (app/acceso.py)
+    filtro, params = filtro_pacientes('vw_resultados_laboratorio.id_paciente')
+    sql = "SELECT * FROM vw_resultados_laboratorio WHERE id_resultado IS NOT NULL" + filtro
     if q:
         sql += " AND (paciente ILIKE %s OR prueba ILIKE %s)"
         params.extend([f"%{q}%", f"%{q}%"])
@@ -30,10 +32,11 @@ def inicio():
 
     with conectar() as conn:
         with conn.cursor() as cur:
+            filtro_pend, params_pend = filtro_pacientes('vw_resultados_laboratorio.id_paciente')
             cur.execute(
                 "SELECT * FROM vw_resultados_laboratorio"
-                " WHERE estado_detalle IN ('pendiente', 'tomada') AND estado_encuentro = 'abierto'"
-                " ORDER BY prioridad = 'urgente' DESC, fecha_orden"
+                " WHERE estado_detalle IN ('pendiente', 'tomada') AND estado_encuentro = 'abierto'" + filtro_pend +
+                " ORDER BY prioridad = 'urgente' DESC, fecha_orden", params_pend
             )
             pendientes = cur.fetchall()
 
@@ -56,6 +59,13 @@ def capturar(id_detalle):
     if valor_numerico is None and valor_texto is None:
         flash("Capture un valor numérico o cualitativo.", "error")
         return redirect(url_for('laboratorio.inicio'))
+    with conectar() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id_paciente, id_encuentro FROM vw_resultados_laboratorio WHERE id_detalle = %s", (id_detalle,))
+            origen = cur.fetchone()
+    if not origen:
+        abort(404)
+    verificar_paciente(origen['id_paciente'], 'laboratorio', origen['id_encuentro'])
     try:
         with conectar() as conn:
             with conn.cursor() as cur:

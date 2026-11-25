@@ -7,6 +7,7 @@ from app.db import conectar, mensaje_error
 from app.auth import login_required
 from app.pacientes import EMAIL_RE
 from app.rendimiento import CONTEOS
+from app.acceso import filtro_pacientes
 
 bp = Blueprint('medicos', __name__, url_prefix='/medicos')
 
@@ -142,7 +143,11 @@ def detalle(id_medico):
             if not medico:
                 abort(404)
 
-            cur.execute("SELECT * FROM vw_historial_consultas_medico WHERE id_medico = %s ORDER BY fecha_inicio DESC LIMIT 30", (id_medico,))
+            # Otro médico solo ve, de esta lista, las consultas de pacientes que también atiende (app/acceso.py)
+            filtro, extra = ('', []) if id_medico == session['id_usuario'] else \
+                filtro_pacientes('vw_historial_consultas_medico.id_paciente')
+            cur.execute("SELECT * FROM vw_historial_consultas_medico WHERE id_medico = %s" + filtro +
+                        " ORDER BY fecha_inicio DESC LIMIT 30", [id_medico] + extra)
             historial = cur.fetchall()
 
             cur.execute("""
