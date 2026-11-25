@@ -6,6 +6,7 @@ from app.auth import login_required, tiene_rol
 from app.explicaciones import explicaciones_de
 from app.signos import datos_grafica, obtener_signos, tipos_signo
 from app import motor
+from app.mongo import mongo, oid
 
 bp = Blueprint('consultas', __name__, url_prefix='/consultas')
 
@@ -224,6 +225,106 @@ def obtener_recomendaciones(cur, id_encuentro):
     return recomendaciones
 
 
+def detalle_recomendacion(cur, id_recomendacion):
+    """Todo lo que se sabe de una recomendación: regla y versión, prioridad, la entrada que disparó la
+    evaluación, la explicación y la evidencia (MongoDB), los datos evaluados y los registros generados."""
+    cur.execute("""
+        SELECT r.*, rc.codigo AS regla, rc.nombre AS regla_nombre, vr.numero_version, vr.estado AS estado_version,
+               vr.tipo_accion, vr.prioridad_base, vr.plantilla_texto, vr.vigente_desde, vr.vigente_hasta,
+               pt.codigo AS protocolo, vp.version AS version_protocolo, pa.nombre AS farmaco_objetivo,
+               dm.id_decision, dm.tipo AS decision, dm.justificacion, dm.accion_final, dm.fecha_hora AS fecha_decision,
+               um.nombre || ' ' || um.apellido_paterno AS medico_decide
+        FROM recomendacion r
+        JOIN version_regla vr ON r.id_version_regla = vr.id_version_regla
+        JOIN regla_clinica rc ON vr.id_regla = rc.id_regla
+        JOIN version_protocolo vp ON vr.id_version_protocolo = vp.id_version_protocolo
+        JOIN protocolo pt ON vp.id_protocolo = pt.id_protocolo
+        LEFT JOIN principio_activo pa ON vr.id_pa_objetivo = pa.id_principio_activo
+        LEFT JOIN decision_medica dm ON r.id_recomendacion = dm.id_recomendacion
+        LEFT JOIN usuario um ON dm.id_medico = um.id_usuario
+        WHERE r.id_recomendacion = %s
+    """, (id_recomendacion,))
+    rec = cur.fetchone()
+    if not rec:
+        abort(404)
+
+    # Datos evaluados: una fila de evidencia por condición, con el estado del dato y su registro de origen
+    cur.execute("""
+        SELECT ev.*, vc.nombre AS variable, vc.fuente, op.simbolo AS operador,
+               COALESCE(trim_scale(cr.valor_numerico)::TEXT, cr.valor_codigo) AS umbral,
+               trim_scale(cr.valor_numerico_2)::TEXT AS umbral_2, uu.codigo_ucum AS unidad_umbral, cr.ventana_horas,
+               g.operador_logico, g.min_cumplidas, ue.codigo_ucum AS unidad,
+               CASE WHEN ev.id_resultado IS NOT NULL THEN fn_estado_resultado(ev.id_resultado)
+                    WHEN ev.id_serie IS NOT NULL THEN fn_estado_signo(s.id_tipo_signo, ev.valor_observado::NUMERIC)
+               END AS estado_dato
+        FROM evidencia ev
+        JOIN condicion_regla cr ON ev.id_condicion = cr.id_condicion
+        JOIN grupo_condicion g ON cr.id_grupo = g.id_grupo
+        JOIN variable_clinica vc ON cr.id_variable = vc.id_variable
+        JOIN operador op ON cr.id_operador = op.id_operador
+        LEFT JOIN unidad uu ON cr.id_unidad = uu.id_unidad
+        LEFT JOIN unidad ue ON ev.id_unidad = ue.id_unidad
+        LEFT JOIN serie_signos_ref s ON ev.id_serie = s.id_serie
+        WHERE ev.id_recomendacion = %s ORDER BY g.orden, cr.orden
+    """, (id_recomendacion,))
+    rec['evidencia'] = cur.fetchall()
+    for ev in rec['evidencia']:
+        ev['origen'] = next(((tabla, ev[col]) for col, tabla in ORIGEN_EVIDENCIA if ev[col] is not None), None)
+
+    # Bitácora de la recomendación y de su decisión
+    cur.execute("""
+        SELECT a.id_auditoria, a.tabla, a.accion, a.fecha_hora, a.ip, u.username
+        FROM auditoria a LEFT JOIN usuario u ON a.id_usuario = u.id_usuario
+        WHERE (a.tabla = 'RECOMENDACION' AND a.id_registro = %s)
+           OR (a.tabla = 'DECISION_MEDICA' AND a.id_registro = %s)
+        ORDER BY a.id_auditoria
+    """, (str(id_recomendacion), str(rec['id_decision'])))
+    rec['auditoria'] = cur.fetchall()
+
+    # MongoDB: explicación completa y documentos de evidencia
+    rec['explicacion'], rec['evidencias_mongo'], rec['error_mongo'] = None, {}, None
+    try:
+        if rec['mongo_explicacion_id']:
+            rec['explicacion'] = mongo().explicaciones.find_one({'_id': oid(rec['mongo_explicacion_id'])})
+        ids = [oid(ev['mongo_doc_id']) for ev in rec['evidencia'] if ev['mongo_doc_id']]
+        if ids:
+            rec['evidencias_mongo'] = {str(d['_id']): d for d in mongo().evidencias.find({'_id': {'$in': ids}})}
+    except PyMongoError as e:
+        current_app.logger.error("MongoDB no disponible al leer la recomendación: %s", e)
+        rec['error_mongo'] = 'No se pudo leer MongoDB: la explicación y la evidencia detallada no están disponibles.'
+    return rec
+
+
+ORIGEN_EVIDENCIA = [('id_resultado', 'resultado'), ('id_diagnostico', 'diagnostico'), ('id_antecedente', 'antecedente'),
+                    ('id_alergia', 'alergia'), ('id_prescripcion', 'prescripcion'), ('id_serie', 'serie_signos_ref'),
+                    ('id_estudio_imagen', 'estudio_imagen'), ('id_estudio_genomico', 'estudio_genomico')]
+
+
+@bp.route('/recomendacion/<int:id_recomendacion>')
+@login_required
+def recomendacion(id_recomendacion):
+    with conectar() as conn:
+        with conn.cursor() as cur:
+            rec = detalle_recomendacion(cur, id_recomendacion)
+            enc = obtener_encuentro(cur, rec['id_encuentro'])
+    return render_template('consultas/recomendacion.html', rec=rec, enc=enc, puede_modificar=puede_modificar(enc))
+
+
+@bp.route('/<int:id_encuentro>/evaluacion')
+@login_required
+def evaluacion(id_encuentro):
+    # Resultado de una evaluación del motor: las recomendaciones nuevas y las que subieron de prioridad
+    def ids(nombre):
+        return [int(x) for x in request.args.get(nombre, '').split(',') if x.strip().isdigit()][:20]
+    generadas, actualizadas = ids('generadas'), ids('actualizadas')
+    with conectar() as conn:
+        with conn.cursor() as cur:
+            enc = obtener_encuentro(cur, id_encuentro)
+            recs = [dict(detalle_recomendacion(cur, i), es_nueva=i in generadas) for i in generadas + actualizadas]
+    recs = [r for r in recs if r['id_encuentro'] == id_encuentro]  # solo las de esta consulta
+    return render_template('consultas/evaluacion.html', enc=enc, recs=recs, puede_modificar=puede_modificar(enc))
+
+
 @bp.route('/<int:id_encuentro>')
 @login_required
 def detalle(id_encuentro):
@@ -345,6 +446,8 @@ def decidir(id_recomendacion):
 
     if request.form.get('volver') == 'panel':
         return redirect(url_for('panel.inicio', encuentro=id_encuentro))
+    if request.form.get('volver') == 'recomendacion':
+        return redirect(url_for('consultas.recomendacion', id_recomendacion=id_recomendacion))
     return redirect(url_for('consultas.detalle', id_encuentro=id_encuentro) + f'#rec-{id_recomendacion}')
 
 @bp.route('/<int:id_encuentro>/evaluar', methods=['POST'])
@@ -355,8 +458,13 @@ def evaluar(id_encuentro):
         with conectar() as conn:
             with conn.cursor() as cur:
                 if validar_modificable(cur, id_encuentro):
-                    resultado = motor.evaluar(cur, id_encuentro)
+                    resultado = motor.evaluar(cur, id_encuentro, disparador={
+                        'tipo': 'manual', 'id_usuario': session['id_usuario'],
+                        'descripcion': f"Evaluación solicitada por {session['nombre']} desde la consulta"})
                     flash(motor.resumen(resultado), 'warning' if resultado['generadas'] else 'success')
+                    destino = motor.url_evaluacion(id_encuentro, resultado)
+                    if destino:
+                        return redirect(destino)
     except psycopg.Error as e:
         flash(f"No se pudieron evaluar las reglas: {mensaje_error(e)}", "error")
     except PyMongoError as e:

@@ -13,6 +13,7 @@ from bson import ObjectId
 from flask import Blueprint, current_app, flash, redirect, request, session, url_for
 from pymongo.errors import PyMongoError
 
+from app import motor
 from app.auth import login_required
 from app.db import conectar, mensaje_error
 from app.mongo import mongo, oid
@@ -148,7 +149,8 @@ def registrar(id_encuentro):
                     WHERE s.id_serie = %s
                 """, (r['p_id_serie'],))
                 info = cur.fetchone()
-                fecha = fecha or info['fecha_fin']
+                if fecha is None:  # la misma hora que usó el procedimiento (misma transacción)
+                    fecha = cur.execute("SELECT date_trunc('second', LOCALTIMESTAMP) AS f").fetchone()['f']
 
                 # Dentro de la transacción: si MongoDB falla, la excepción revierte también PostgreSQL
                 mongo().series_signos.update_one(
@@ -173,7 +175,16 @@ def registrar(id_encuentro):
               'warning' if r['p_estado_valor'] != 'normal' else 'success')
     except psycopg.Error as e:
         flash(f"No se registró el signo vital: {mensaje_error(e)}", "error")
+        return volver
     except PyMongoError as e:
         current_app.logger.error("MongoDB no disponible al registrar signo vital: %s", e)
         flash("No se registró el signo vital: MongoDB no está disponible.", "error")
-    return volver
+        return volver
+
+    # Con el dato ya guardado, el copiloto evalúa las reglas activas de la consulta
+    destino = motor.evaluar_tras_captura(id_encuentro, {
+        'tipo': 'signo_vital', 'id_serie': r['p_id_serie'], 'mongo_serie_id': r['p_mongo_serie_id'],
+        'id_usuario': session['id_usuario'], 'valor': valor, 'fecha': fecha, 'estado': r['p_estado_valor'],
+        'descripcion': f"{info['nombre']} {valor:g} {unidad} ({estado}) registrado el {fecha:%d/%m/%Y %H:%M}"
+                       + (f" con {dispositivo}" if dispositivo else '')})
+    return redirect(destino) if destino else volver

@@ -1,6 +1,7 @@
 import psycopg
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session
 from app.db import conectar, mensaje_error
+from app import motor
 from app.auth import login_required
 
 # Mismo prefijo que la ruta /lab que existía en main.py
@@ -60,7 +61,18 @@ def capturar(id_detalle):
             with conn.cursor() as cur:
                 cur.execute("CALL sp_registrar_resultado_laboratorio(%s, %s::numeric, %s, %s)",
                             (id_detalle, valor_numerico, valor_texto, session['id_usuario']))
+                cur.execute("SELECT * FROM vw_resultados_laboratorio WHERE id_detalle = %s", (id_detalle,))
+                res = cur.fetchone()
         flash("Resultado registrado.", "success")
     except psycopg.Error as e:
         flash(f"Error al registrar el resultado: {mensaje_error(e)}", "error")
-    return redirect(url_for('laboratorio.inicio'))
+        return redirect(url_for('laboratorio.inicio'))
+
+    # Con el resultado ya guardado, el copiloto evalúa las reglas activas de la consulta
+    valor = f"{float(res['valor_numerico']):g} {res['unidad'] or ''}".strip() if res['valor_numerico'] is not None else res['valor_texto']
+    estado = ESTADO_RESULTADO.get(res['estado_resultado'], res['estado_resultado']).lower()
+    destino = motor.evaluar_tras_captura(res['id_encuentro'], {
+        'tipo': 'laboratorio', 'id_resultado': res['id_resultado'], 'id_usuario': session['id_usuario'],
+        'fecha': res['fecha_resultado'], 'estado': res['estado_resultado'],
+        'descripcion': f"{res['prueba']} {valor} ({estado}) capturado el {res['fecha_resultado']:%d/%m/%Y %H:%M}"})
+    return redirect(destino or url_for('laboratorio.inicio'))

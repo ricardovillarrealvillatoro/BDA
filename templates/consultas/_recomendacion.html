@@ -25,9 +25,9 @@
       <tbody>
       {% for e in rec.evidencia %}
         <tr>
-          <td><span class="mono">{{ e.variable }} {{ e.operador }} {{ e.umbral or '' }} {{ e.unidad_umbral or '' }}</span>
+          <td><span class="mono">{{ e.variable }} {{ e.operador|operador }} {{ e.umbral or '' }} {{ e.unidad_umbral|unidad }}</span>
             {% if e.operador_logico == 'AL_MENOS' %}<br><span class="muted">al menos {{ e.min_cumplidas }}</span>{% elif e.orden_grupo > 1 or e.operador_logico == 'OR' %}<br><span class="muted">grupo {{ e.operador_logico }}</span>{% endif %}</td>
-          <td>{{ e.valor_observado or '—' }} {{ e.unidad or '' }}</td>
+          <td>{{ e.valor_observado or '—' }} {{ e.unidad|unidad }}</td>
           <td class="muted">{{ e.origen }}</td>
           <td>{% if e.cumplida %}<span class="ok" title="Cumple">✓</span>{% else %}<span class="no" title="No cumple">—</span>{% endif %}</td>
         </tr>
@@ -39,31 +39,6 @@
 
   <p class="aviso-simulado">Sugerencia simulada por reglas configurables: no es un diagnóstico y la decisión final corresponde al médico.</p>
 
-  {% if rec.decision %}
-  <div class="decision-resuelta">
-    {{ badge(rec.decision, DECISION[rec.decision]) }} por {{ rec.medico_decide }} · {{ rec.fecha_decision|fechahora }}<br>
-    <b>Justificación:</b> {{ rec.justificacion }}
-    {% if rec.accion_final %}<br><b>Acción final:</b> {{ rec.accion_final }}{% endif %}
-  </div>
-  {% elif puede_decidir and puede_ver('consultas.decidir') %}
-  <form class="decision-form" method="post" action="{{ url_for('consultas.decidir', id_recomendacion=rec.id_recomendacion) }}" data-validar data-decision novalidate>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="volver" value="{{ volver }}">
-    <div class="decision-tipos" role="radiogroup" aria-label="Decisión">
-      <input type="radio" id="ac-{{ rec.id_recomendacion }}" name="tipo" value="aceptada" required>
-      <label class="aceptar" for="ac-{{ rec.id_recomendacion }}">Aceptar</label>
-      <input type="radio" id="mo-{{ rec.id_recomendacion }}" name="tipo" value="modificada">
-      <label class="modificar" for="mo-{{ rec.id_recomendacion }}">Modificar</label>
-      <input type="radio" id="re-{{ rec.id_recomendacion }}" name="tipo" value="rechazada">
-      <label class="rechazar" for="re-{{ rec.id_recomendacion }}">Rechazar</label>
-    </div>
-    <textarea name="justificacion" placeholder="Justificación (obligatoria, mínimo 10 caracteres)" required minlength="10" maxlength="2000"
-              aria-label="Justificación" data-mensaje="Escriba una justificación de al menos 10 caracteres."></textarea>
-    <textarea name="accion_final" placeholder="Acción final que se tomó en lugar de la sugerencia" maxlength="2000" hidden
-              aria-label="Acción final" data-mensaje="Describa la acción final."></textarea>
-    <button class="btn" type="submit">Registrar decisión</button>
-  </form>
-  {% else %}
-  <p class="decision-resuelta">Pendiente de decisión del médico tratante.</p>
-  {% endif %}
+  {% include "consultas/_decision.html" %}
+  <a class="link small" href="{{ url_for('consultas.recomendacion', id_recomendacion=rec.id_recomendacion) }}">Ver entrada, explicación y registros generados →</a>
 </article>

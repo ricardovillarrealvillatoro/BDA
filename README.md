@@ -42,7 +42,7 @@ pip install -r requirements.txt
    | `06_datos_prueba.sql` | Datos sintéticos: 14 usuarios, 42 pacientes, 12 médicos, 93 consultas |
    | `views.sql` | 9 vistas (`vw_*`), documentadas en [`docs/vistas.md`](docs/vistas.md) |
    | `funciones.sql` | Funciones (`fn_*`) y motor de reglas: `fn_evaluar_condicion` y `fn_evaluar_grupo` (AND, OR, AL_MENOS) |
-   | `procedimientos.sql` | 17 procedimientos almacenados (`sp_*`), entre ellos el motor `sp_evaluar_reglas_encuentro`;, documentados en [`docs/procedimientos.md`](docs/procedimientos.md) |
+   | `procedimientos.sql` | 17 procedimientos almacenados (`sp_*`), entre ellos el motor `sp_evaluar_reglas_encuentro`; documentados en [`docs/procedimientos.md`](docs/procedimientos.md) |
    | `triggers.sql` | Auditoría automática de 16 tablas, bitácora inmutable e integridad del copiloto (sin recomendaciones pendientes duplicadas, evidencia de solo lectura) |
    | `consultas.sql` | 12 consultas JOIN y complementarias, cada una con su pregunta, resultado y aplicación (las ejecuta la página *Consultas SQL*), documentadas en [`docs/consultas.md`](docs/consultas.md) |
 

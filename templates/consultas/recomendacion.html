@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Recomendación #{{ rec.id_recomendacion }}{% endblock %}
+{% block subtitulo %}<div class="sub">{{ enc.paciente }} · consulta #{{ enc.id_encuentro }} · {{ enc.medico }}</div>{% endblock %}
+{% block acciones %}
+  <a class="btn sec" href="{{ url_for('consultas.detalle', id_encuentro=enc.id_encuentro) }}#recomendaciones">← Volver a la consulta</a>
+{% endblock %}
+{% block content %}
+{% with puede_decidir=(enc.estado == 'abierto' and puede_modificar and tiene_rol('medico')), volver='recomendacion' %}
+  {% include "consultas/_detalle_recomendacion.html" %}
+{% endwith %}
+{% endblock %}

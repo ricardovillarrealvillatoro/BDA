@@ -1059,3 +1059,43 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
   color: var(--slate-500);
   font-style: italic;
 }
+
+/* ---------- Detalle de una recomendación (templates/consultas/_detalle_recomendacion.html) ---------- */
+.detalle-rec .card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.detalle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+
+.detalle-grid section {
+  background: var(--slate-50);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.mini-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--slate-600);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 6px 0 6px;
+}
+
+.detalle-grid .mini-title { margin-top: 0; }
+
+.ids { display: grid; gap: 3px; font-size: 12px; }
+.ids .mono { font-size: 11.5px; }
+
+.evidencia-detalle .ok { color: var(--teal-700); font-weight: 700; }
+.evidencia-detalle .no { color: var(--slate-400); }
+
+@media (max-width: 900px) {
+  .detalle-grid { grid-template-columns: 1fr; }
+}

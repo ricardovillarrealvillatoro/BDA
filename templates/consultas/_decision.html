@@ -1,0 +1,31 @@
+{# Decisión del médico sobre una recomendación: la decisión ya registrada o el formulario para registrarla.
+   Variables: rec (id_recomendacion, decision, medico_decide, fecha_decision, justificacion, accion_final),
+   puede_decidir, volver ('panel', 'consulta' o 'recomendacion') #}
+{% from "partials/_macros.html" import badge, DECISION %}
+{% if rec.decision %}
+<div class="decision-resuelta">
+  {{ badge(rec.decision, DECISION[rec.decision]) }} por {{ rec.medico_decide }} · {{ rec.fecha_decision|fechahora }}<br>
+  <b>Justificación:</b> {{ rec.justificacion }}
+  {% if rec.accion_final %}<br><b>Acción final:</b> {{ rec.accion_final }}{% endif %}
+</div>
+{% elif puede_decidir and puede_ver('consultas.decidir') %}
+<form class="decision-form" method="post" action="{{ url_for('consultas.decidir', id_recomendacion=rec.id_recomendacion) }}" data-validar data-decision novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="volver" value="{{ volver }}">
+  <div class="decision-tipos" role="radiogroup" aria-label="Decisión">
+    <input type="radio" id="ac-{{ rec.id_recomendacion }}" name="tipo" value="aceptada" required>
+    <label class="aceptar" for="ac-{{ rec.id_recomendacion }}">Aceptar</label>
+    <input type="radio" id="mo-{{ rec.id_recomendacion }}" name="tipo" value="modificada">
+    <label class="modificar" for="mo-{{ rec.id_recomendacion }}">Modificar</label>
+    <input type="radio" id="re-{{ rec.id_recomendacion }}" name="tipo" value="rechazada">
+    <label class="rechazar" for="re-{{ rec.id_recomendacion }}">Rechazar</label>
+  </div>
+  <textarea name="justificacion" placeholder="Justificación (obligatoria, mínimo 10 caracteres)" required minlength="10" maxlength="2000"
+            aria-label="Justificación" data-mensaje="Escriba una justificación de al menos 10 caracteres."></textarea>
+  <textarea name="accion_final" placeholder="Acción final que se tomó en lugar de la sugerencia" maxlength="2000" hidden
+            aria-label="Acción final" data-mensaje="Describa la acción final."></textarea>
+  <button class="btn" type="submit">Registrar decisión</button>
+</form>
+{% else %}
+<p class="decision-resuelta">Pendiente de decisión del médico tratante.</p>
+{% endif %}

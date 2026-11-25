@@ -27,11 +27,19 @@ ORIGENES = [('id_resultado', 'resultado'), ('id_diagnostico', 'diagnostico'), ('
             ('id_estudio_genomico', 'estudio_genomico'), ('id_serie', 'serie_signos_ref')]
 
 
+# Códigos UCUM -> texto (mismo criterio que app/signos.py:UNIDAD_TEXTO)
+UNIDADES = {'mm[Hg]': 'mmHg', 'Cel': '°C', 'kg/m2': 'kg/m²'}
+
+
+def _u(codigo):
+    return UNIDADES.get(codigo, codigo) or ''
+
+
 def _texto_umbral(c):
     if c['simbolo'] == 'entre':
-        return f"{float(c['valor_numerico']):g} y {float(c['valor_numerico_2']):g} {c['unidad_umbral'] or ''}".strip()
+        return f"{float(c['valor_numerico']):g} y {float(c['valor_numerico_2']):g} {_u(c['unidad_umbral'])}".strip()
     if c['valor_numerico'] is not None:
-        return f"{float(c['valor_numerico']):g} {c['unidad_umbral'] or ''}".strip()
+        return f"{float(c['valor_numerico']):g} {_u(c['unidad_umbral'])}".strip()
     return c['valor_codigo'] or ''
 
 
@@ -138,7 +146,7 @@ def construir_explicacion(cur, id_recomendacion, origen):
     def describir(nodo, nivel):
         for c in nodo['condiciones']:
             marca = '✓' if c['cumplida'] else ('✗' if c['valor_observado'] is not None else '—')
-            dato = (f"valor observado {c['valor_observado']} {c['unidad'] or ''}".strip()
+            dato = (f"valor observado {c['valor_observado']} {_u(c['unidad'])}".strip()
                     if c['valor_observado'] is not None else 'sin dato disponible')
             regla = f"{c['variable_nombre']} {OPERADORES.get(c['operador'], c['operador'])} {c['umbral']}".strip()
             ventana = f", últimas {c['ventana_horas']} h" if c['ventana_horas'] else ''
@@ -192,10 +200,11 @@ def _bson(valor):
     return valor
 
 
-def guardar_explicacion(cur, id_recomendacion, origen='motor', _id=None):
+def guardar_explicacion(cur, id_recomendacion, origen='motor', _id=None, extra=None):
     """Escribe la explicación en MongoDB y su ObjectId en recomendacion.mongo_explicacion_id.
     Se llama dentro de la transacción de PostgreSQL: si MongoDB falla, la excepción la revierte."""
     doc = construir_explicacion(cur, id_recomendacion, origen)
+    doc.update(extra or {})
     doc['_id'] = _id or ObjectId()
     doc['guardado_en'] = datetime.now()
     # Si se rehace (p. ej. subió la prioridad), la versión anterior se conserva en 'historial'
@@ -204,7 +213,7 @@ def guardar_explicacion(cur, id_recomendacion, origen='motor', _id=None):
         doc['origen'] = anterior['origen']
         doc['historial'] = anterior.get('historial', []) + [{
             'guardado_en': anterior.get('guardado_en'), 'prioridad': anterior['prioridad'],
-            'razonamiento': anterior['razonamiento']}]
+            'razonamiento': anterior['razonamiento'], 'disparador': anterior.get('disparador')}]
     mongo().explicaciones.replace_one({'_id': doc['_id']}, doc, upsert=True)
     cur.execute("UPDATE recomendacion SET mongo_explicacion_id = %s WHERE id_recomendacion = %s",
                 (str(doc['_id']), id_recomendacion))

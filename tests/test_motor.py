@@ -43,11 +43,9 @@ def orden_con_resultados(nav, bd, id_encuentro, resultados):
 
 def test_signos_vitales_generan_recomendacion_con_evidencia_y_explicacion(nav, bd, mdb):
     nav.login('helen.rostova')
-    nav.registrar_signo(85, 'SPO2', '86')
-    nav.registrar_signo(85, 'PAS', '150')
     inicio = tope(bd)
-
-    r = nav.post('/consultas/85/evaluar')
+    nav.registrar_signo(85, 'SPO2', '86')
+    r = nav.registrar_signo(85, 'PAS', '150')  # la captura evalúa las reglas automáticamente
     assert any('recomendación(es) nueva(s)' in m for m in nav.flashes(r))
 
     [rec] = nuevas(bd, inicio, 'RC-03')
@@ -79,21 +77,20 @@ def test_signos_vitales_generan_recomendacion_con_evidencia_y_explicacion(nav, b
 
 def test_no_duplica_una_recomendacion_pendiente(nav, bd):
     nav.login('helen.rostova')
+    inicio = tope(bd)
     nav.registrar_signo(85, 'SPO2', '86')
     nav.registrar_signo(85, 'PAS', '150')
-    inicio = tope(bd)
-    nav.post('/consultas/85/evaluar')
-    r = nav.post('/consultas/85/evaluar')
+    nav.registrar_signo(85, 'PAS', '155')       # otra captura: vuelve a evaluar
+    r = nav.post('/consultas/85/evaluar')       # y la evaluación manual tampoco duplica
     assert any('no hay recomendaciones nuevas' in m for m in nav.flashes(r))
     assert len(nuevas(bd, inicio, 'RC-03')) == 1
 
 
 def test_tras_la_decision_solo_se_repite_con_datos_nuevos(nav, bd):
     nav.login('helen.rostova')
+    inicio = tope(bd)
     nav.registrar_signo(85, 'SPO2', '86')
     nav.registrar_signo(85, 'PAS', '150')
-    inicio = tope(bd)
-    nav.post('/consultas/85/evaluar')
     [rec] = nuevas(bd, inicio, 'RC-03')
     nav.post(f"/consultas/recomendacion/{rec['id_recomendacion']}/decidir", tipo='aceptada',
              justificacion='Se coloca oxígeno suplementario y se revalora.')
@@ -104,8 +101,23 @@ def test_tras_la_decision_solo_se_repite_con_datos_nuevos(nav, bd):
     # Una medición posterior a la decisión vuelve a disparar la regla
     despues = (datetime.now() + timedelta(minutes=2)).strftime('%Y-%m-%dT%H:%M')
     nav.registrar_signo(85, 'SPO2', '85', despues)
-    nav.post('/consultas/85/evaluar')
     assert len(nuevas(bd, inicio, 'RC-03')) == 2
+
+
+def test_evaluacion_manual_con_un_diagnostico_nuevo(nav, bd):
+    # Consulta 92: paciente con warfarina y RC-30 ya aceptada. Un diagnóstico de dolor articular
+    # posterior a esa decisión hace que la regla vuelva a generar la recomendación.
+    nav.login('admin')
+    inicio = tope(bd)
+    nav.post('/consultas/92/diagnostico', codigo_cie10='M25.5', tipo='secundario', estado='presuntivo')
+    assert nuevas(bd, inicio) == []  # agregar un diagnóstico no evalúa por sí solo
+
+    r = nav.post('/consultas/92/evaluar')
+    [rec] = nuevas(bd, inicio, 'RC-30')
+    assert 'Resultado de la evaluación' in r.get_data(as_text=True)
+    ev = {e['variable'] + (e['valor_observado'] or '')[:5]: e for e in evidencia(bd, rec['id_recomendacion'])}
+    assert ev['MED_ATCWarfa']['cumplida'] and ev['MED_ATCWarfa']['id_prescripcion']
+    assert ev['DX_CIE10M25.5']['cumplida'] and ev['DX_CIE10M25.5']['id_diagnostico']
 
 
 def test_regla_al_menos_con_laboratorio(nav, bd):

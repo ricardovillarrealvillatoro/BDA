@@ -76,6 +76,17 @@ def filtro_sexo(val):
     mapa = {'M': 'Masculino', 'F': 'Femenino', 'I': 'Intersexual'}
     return mapa.get(val, val)
 
+# Unidades UCUM y operadores de las reglas como se leen en pantalla ('mm[Hg]' -> 'mmHg', 'lt' -> '<')
+@app.template_filter('unidad')
+def filtro_unidad(val):
+    from app.signos import UNIDAD_TEXTO
+    return UNIDAD_TEXTO.get(val, val) if val else ''
+
+@app.template_filter('operador')
+def filtro_operador(val):
+    from app.explicaciones import OPERADORES
+    return OPERADORES.get(val, val)
+
 @app.template_filter('num')
 def filtro_num(val):
     # 1234.50 -> "1,234.5"; sin valor -> "—"

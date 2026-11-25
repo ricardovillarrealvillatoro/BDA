@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Resultado de la evaluación{% endblock %}
+{% block subtitulo %}<div class="sub">{{ enc.paciente }} · consulta #{{ enc.id_encuentro }} · motor de reglas del copiloto</div>{% endblock %}
+{% block acciones %}
+  <a class="btn sec" href="{{ url_for('consultas.detalle', id_encuentro=enc.id_encuentro) }}#recomendaciones">← Volver a la consulta</a>
+{% endblock %}
+{% block content %}
+<section class="card">
+  <p>El copiloto evaluó las reglas activas con los datos actuales de la consulta (PostgreSQL y signos vitales de MongoDB).
+    {% set nuevas = recs|selectattr('es_nueva')|list %}
+    {% if nuevas %}Generó <b>{{ nuevas|length }}</b> recomendación(es) nueva(s){% endif %}{% if recs|length > nuevas|length %}{{ ' y' if nuevas else '' }} elevó la prioridad de <b>{{ recs|length - nuevas|length }}</b> pendiente(s){% endif %}.</p>
+  <p class="small muted">Cada recomendación es una sugerencia simulada: el médico decide si la acepta, la modifica o la rechaza.</p>
+</section>
+{% with puede_decidir=(enc.estado == 'abierto' and puede_modificar and tiene_rol('medico')), volver='recomendacion' %}
+{% for rec in recs %}
+  {% include "consultas/_detalle_recomendacion.html" %}
+{% else %}
+  <div class="vacio">No hay recomendaciones que mostrar.</div>
+{% endfor %}
+{% endwith %}
+{% endblock %}

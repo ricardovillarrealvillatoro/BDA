@@ -10,8 +10,12 @@ Todo ocurre en la transacción del cursor que recibe: si MongoDB falla, PostgreS
 """
 from datetime import datetime, timedelta
 
+import psycopg
+from flask import current_app, flash, redirect, url_for
 from psycopg.types.json import Jsonb
+from pymongo.errors import PyMongoError
 
+from app.db import conectar, mensaje_error
 from app.explicaciones import guardar_explicacion
 from app.mongo import mongo, oid
 
@@ -33,8 +37,9 @@ def signos_de_encuentro(cur, id_encuentro):
     return signos
 
 
-def evaluar(cur, id_encuentro, id_version_regla=None):
+def evaluar(cur, id_encuentro, id_version_regla=None, disparador=None):
     """Evalúa las reglas activas (o solo id_version_regla) sobre la consulta.
+    disparador: qué dato o acción provocó la evaluación (se guarda en la explicación como la entrada).
     Devuelve {'generadas': [ids], 'actualizadas': [ids], 'signos': n mediciones evaluadas}."""
     signos = signos_de_encuentro(cur, id_encuentro)
     cur.execute("CALL sp_evaluar_reglas_encuentro(%s, %s, %s, NULL, NULL)",
@@ -44,12 +49,14 @@ def evaluar(cur, id_encuentro, id_version_regla=None):
 
     if generadas:
         _guardar_evidencias(cur, generadas, signos)
+    extra = {'disparador': dict(disparador or {'tipo': 'manual', 'descripcion': 'Evaluación sin dato asociado'},
+                                evaluado_en=datetime.now().replace(microsecond=0), mediciones_signos=len(signos))}
     for id_rec in generadas:
-        guardar_explicacion(cur, id_rec, 'motor')
+        guardar_explicacion(cur, id_rec, 'motor', extra=extra)
     for id_rec in actualizadas:
         # La prioridad subió: se rehace la explicación en el mismo documento, conservando la anterior
         cur.execute("SELECT mongo_explicacion_id FROM recomendacion WHERE id_recomendacion = %s", (id_rec,))
-        guardar_explicacion(cur, id_rec, 'motor', oid(cur.fetchone()['mongo_explicacion_id']))
+        guardar_explicacion(cur, id_rec, 'motor', oid(cur.fetchone()['mongo_explicacion_id']), extra=extra)
     return {'generadas': generadas, 'actualizadas': actualizadas, 'signos': len(signos)}
 
 
@@ -97,3 +104,33 @@ def resumen(resultado):
     if not partes:
         return "El copiloto evaluó las reglas activas: no hay recomendaciones nuevas."
     return "El copiloto generó " + '; '.join(partes) + ". Son sugerencias simuladas: la decisión es del médico."
+
+
+def evaluar_tras_captura(id_encuentro, disparador):
+    """Evaluación automática después de guardar un dato clínico (resultado o signo vital).
+    Corre en su propia transacción: si falla, el dato capturado ya quedó guardado y solo se avisa.
+    Devuelve la redirección a la pantalla de resultados si hubo recomendaciones nuevas o actualizadas."""
+    try:
+        with conectar() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT estado FROM encuentro WHERE id_encuentro = %s", (id_encuentro,))
+                if cur.fetchone()['estado'] != 'abierto':
+                    return None
+                resultado = evaluar(cur, id_encuentro, disparador=disparador)
+    except psycopg.Error as e:
+        flash(f"El dato se guardó, pero no se pudieron evaluar las reglas: {mensaje_error(e)}", "warning")
+        return None
+    except PyMongoError as e:
+        current_app.logger.error("MongoDB no disponible al evaluar reglas: %s", e)
+        flash("El dato se guardó, pero no se pudieron evaluar las reglas: MongoDB no está disponible.", "warning")
+        return None
+    flash(resumen(resultado), 'warning' if resultado['generadas'] else 'success')
+    return url_evaluacion(id_encuentro, resultado)
+
+
+def url_evaluacion(id_encuentro, resultado):
+    if not (resultado['generadas'] or resultado['actualizadas']):
+        return None
+    return url_for('consultas.evaluacion', id_encuentro=id_encuentro,
+                   generadas=','.join(map(str, resultado['generadas'])),
+                   actualizadas=','.join(map(str, resultado['actualizadas'])))
