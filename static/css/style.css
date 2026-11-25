@@ -26,6 +26,10 @@
   --green-700: #15803d;
   --blue-50: #eff6ff;
   --blue-700: #1d4ed8;
+  /* Decisiones del médico en gráficas y barras (validado: CVD ΔE ≥ 15, contraste ≥ 3:1) */
+  --decision-aceptada: #0d9488;
+  --decision-modificada: #2a78d6;
+  --decision-rechazada: #e34948;
   --radius: 8px;
   --radius-lg: 12px;
 }
@@ -913,12 +917,14 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
   overflow: hidden;
   background: var(--slate-100);
   margin-top: 16px;
+  gap: 2px;                      /* separación de 2px entre segmentos */
 }
 .barra-apilada.fina { height: 10px; margin-top: 0; }
 .seg { display: block; height: 100%; }
-.seg.aceptada, .pt.aceptada { background: var(--teal-600); }
-.seg.modificada, .pt.modificada { background: var(--amber-600); }
-.seg.rechazada, .pt.rechazada { background: var(--red-500); }
+/* Decisiones: mismos colores que las gráficas (static/js/rendimiento.js), validados para daltonismo */
+.seg.aceptada, .pt.aceptada { background: var(--decision-aceptada); }
+.seg.modificada, .pt.modificada { background: var(--decision-modificada); }
+.seg.rechazada, .pt.rechazada { background: var(--decision-rechazada); }
 .leyenda { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--slate-600); }
 .leyenda .pt { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 10px; }
 .leyenda .pt:first-child { margin-left: 0; }
@@ -1175,3 +1181,9 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .tabla.compacta th, .tabla.compacta td { padding: 6px 8px; font-size: 12px; }
 .valores-previos { font-size: 11px; color: var(--slate-500); }
 .form-estudio { background: var(--slate-50); border-radius: var(--radius); padding: 12px 14px; margin-top: 10px; }
+
+/* ---------- Rendimiento (templates/rendimiento/inicio.html, static/js/rendimiento.js) ---------- */
+.indicadores { margin-top: 16px; }
+.kpi-label .pt { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: 0; }
+.grafica { height: 300px; }
+.grafica-reglas { height: calc(70px + var(--filas, 4) * 44px); margin-bottom: 12px; }

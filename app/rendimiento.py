@@ -1,4 +1,6 @@
-from flask import Blueprint, render_template
+from datetime import date, timedelta
+
+from flask import Blueprint, flash, render_template, request
 from app.db import conectar
 from app.auth import login_required
 
@@ -6,6 +8,7 @@ from app.auth import login_required
 bp = Blueprint('rendimiento', __name__, url_prefix='/performance')
 
 # Concordancia médico–copiloto: PGC = (aceptadas + ½ modificadas) / decididas
+# (la usan también el panel general y la ficha del médico)
 CONTEOS = """
     COUNT(*) AS decididas,
     COUNT(*) FILTER (WHERE dm.tipo = 'aceptada') AS aceptadas,
@@ -15,44 +18,85 @@ CONTEOS = """
                    + 0.5 * COUNT(*) FILTER (WHERE dm.tipo = 'modificada')) / NULLIF(COUNT(*), 0), 1) AS pgc
 """
 
+PERIODOS = {'month': 'Mes', 'week': 'Semana', 'day': 'Día'}
+MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+PRIORIDADES = ['baja', 'media', 'alta', 'critica']
+
+
+def etiqueta_periodo(dia, periodo):
+    if periodo == 'month':
+        return f"{MESES[dia.month - 1]} {dia.year}"
+    if periodo == 'week':
+        return f"sem. {dia:%d/%m}"
+    return f"{dia:%d/%m/%Y}"
+
+
+def leer_fecha(nombre, defecto):
+    texto = request.args.get(nombre, '').strip()
+    if not texto:
+        return defecto
+    try:
+        return date.fromisoformat(texto)
+    except ValueError:
+        flash(f"La fecha «{texto}» no es válida; se usó {defecto:%d/%m/%Y}.", "warning")
+        return defecto
+
+
 @bp.route('/')
 @login_required
 def inicio():
     with conectar() as conn:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT {CONTEOS} FROM decision_medica dm")
-            totales = cur.fetchone()
+            cur.execute("SELECT min(fecha_recomendacion)::DATE AS primera FROM vw_concordancia")
+            primera = cur.fetchone()['primera'] or date.today() - timedelta(days=365)
 
-            cur.execute("SELECT COUNT(*) FROM recomendacion")
-            ind = {'recomendaciones': cur.fetchone()['count'], 'decisiones': totales['decididas'],
-                   'pgc_global': totales['pgc']}
+            # Filtros: periodo de fechas, médico, regla y agrupación temporal
+            desde = leer_fecha('desde', primera)
+            hasta = leer_fecha('hasta', date.today())
+            if desde > hasta:
+                flash("La fecha inicial era posterior a la final; se intercambiaron.", "warning")
+                desde, hasta = hasta, desde
+            id_medico = request.args.get('medico', type=int)
+            id_regla = request.args.get('regla', type=int)
+            periodo = request.args.get('periodo') if request.args.get('periodo') in PERIODOS else 'month'
 
-            cur.execute(f"""
-                SELECT rc.codigo AS regla, rc.nombre AS regla_nombre, vr.numero_version,
-                       vr.estado AS estado_version, {CONTEOS}
-                FROM decision_medica dm
-                JOIN recomendacion r ON dm.id_recomendacion = r.id_recomendacion
-                JOIN version_regla vr ON r.id_version_regla = vr.id_version_regla
-                JOIN regla_clinica rc ON vr.id_regla = rc.id_regla
-                GROUP BY rc.codigo, rc.nombre, vr.numero_version, vr.estado
-                ORDER BY pgc, rc.codigo, vr.numero_version
-            """)
-            por_regla = cur.fetchall()
+            # Todos los indicadores en una consulta (fn_indicadores_concordancia, GROUPING SETS)
+            cur.execute("SELECT * FROM fn_indicadores_concordancia(%s, %s, %s, %s, %s)",
+                        (desde, hasta, id_medico, id_regla, periodo))
+            filas = {}
+            for f in cur.fetchall():
+                filas.setdefault(f['dimension'], []).append(f)
 
-            cur.execute(f"""
-                SELECT u.nombre || ' ' || u.apellido_paterno AS medico, {CONTEOS}
-                FROM decision_medica dm
-                JOIN usuario u ON dm.id_medico = u.id_usuario
-                GROUP BY u.id_usuario, u.nombre, u.apellido_paterno
-                ORDER BY pgc DESC
-            """)
-            por_medico = cur.fetchall()
+            cur.execute("""SELECT DISTINCT id_medico, medico FROM vw_concordancia ORDER BY medico""")
+            medicos = cur.fetchall()
+            cur.execute("SELECT id_regla, codigo, nombre FROM regla_clinica ORDER BY codigo")
+            reglas = cur.fetchall()
 
             cur.execute("SELECT * FROM vw_consultas_por_especialidad ORDER BY total_atenciones DESC")
             especialidades = cur.fetchall()
-
             cur.execute("SELECT * FROM vw_indicadores_atencion ORDER BY total_encuentros DESC")
             indicadores = cur.fetchall()
 
-    return render_template('rendimiento/inicio.html', ind=ind, totales=totales, por_regla=por_regla,
-                           por_medico=por_medico, especialidades=especialidades, indicadores=indicadores)
+    vacio = {'recomendaciones': 0, 'decididas': 0, 'aceptadas': 0, 'modificadas': 0, 'rechazadas': 0,
+             'pendientes': 0, 'pct_aceptadas': None, 'pct_modificadas': None, 'pct_rechazadas': None,
+             'concordancia': None}
+    total = (filas.get('total') or [vacio])[0]
+    por_periodo = sorted(filas.get('periodo', []), key=lambda f: f['clave'])
+    for f in por_periodo:
+        f['etiqueta'] = etiqueta_periodo(date.fromisoformat(f['clave']), periodo)
+    por_regla = sorted(filas.get('regla', []), key=lambda f: f['etiqueta'])
+    por_medico = sorted(filas.get('medico', []), key=lambda f: (-(f['decididas'] or 0), f['etiqueta']))
+    por_prioridad = sorted(filas.get('prioridad', []), key=lambda f: PRIORIDADES.index(f['clave']))
+
+    def serie(lista):
+        return [{'etiqueta': f['etiqueta'], 'aceptadas': f['aceptadas'], 'modificadas': f['modificadas'],
+                 'rechazadas': f['rechazadas'], 'pendientes': f['pendientes'], 'recomendaciones': f['recomendaciones'],
+                 'concordancia': float(f['concordancia']) if f['concordancia'] is not None else None} for f in lista]
+    grafica = {'periodos': serie(por_periodo), 'reglas': serie(por_regla),
+               'prioridades': [{'etiqueta': f['clave'], 'recomendaciones': f['recomendaciones']} for f in por_prioridad]}
+
+    return render_template('rendimiento/inicio.html', total=total, por_periodo=por_periodo, por_regla=por_regla,
+                           por_medico=por_medico, por_prioridad=por_prioridad, grafica=grafica,
+                           medicos=medicos, reglas=reglas, especialidades=especialidades, indicadores=indicadores,
+                           f={'desde': desde, 'hasta': hasta, 'medico': id_medico, 'regla': id_regla, 'periodo': periodo},
+                           PERIODOS=PERIODOS)

@@ -1,64 +1,95 @@
 {% extends "base.html" %}
-{% from "partials/_macros.html" import badge, TIPO_CONSULTA %}
+{% from "partials/_macros.html" import badge, TIPO_CONSULTA, PRIORIDAD %}
 {% block title %}Rendimiento del copiloto{% endblock %}
-{% block subtitulo %}<div class="sub">Concordancia médico–copiloto (decision_medica), indicadores (vw_indicadores_atencion) y carga por especialidad (vw_consultas_por_especialidad)</div>{% endblock %}
+{% block subtitulo %}<div class="sub">Concordancia entre las recomendaciones y la decisión del médico · fn_indicadores_concordancia sobre vw_concordancia</div>{% endblock %}
+
+{# Fila de una tabla de concordancia: decididas, distribución y porcentajes #}
+{% macro fila_concordancia(r, porcentajes=True) %}
+  <td class="num">{{ r.recomendaciones }}</td>
+  <td class="num">{{ r.decididas }}{% if r.pendientes %} <span class="muted">+{{ r.pendientes }} pend.</span>{% endif %}</td>
+  <td>{% if r.decididas %}
+    <div class="barra-apilada fina" title="{{ r.aceptadas }} aceptadas · {{ r.modificadas }} modificadas · {{ r.rechazadas }} rechazadas">
+      <span class="seg aceptada" style="width: {{ 100 * r.aceptadas / r.decididas }}%"></span>
+      <span class="seg modificada" style="width: {{ 100 * r.modificadas / r.decididas }}%"></span>
+      <span class="seg rechazada" style="width: {{ 100 * r.rechazadas / r.decididas }}%"></span>
+    </div>{% endif %}</td>
+  {% if porcentajes %}<td class="num small">{{ r.pct_aceptadas|num }} / {{ r.pct_modificadas|num }} / {{ r.pct_rechazadas|num }}</td>{% endif %}
+  <td class="num"><b>{{ r.concordancia|num }}{{ ' %' if r.concordancia is not none }}</b></td>
+{% endmacro %}
+
 {% block content %}
-{% set total_dec = totales.aceptadas + totales.modificadas + totales.rechazadas %}
 <section class="card">
-  <div class="kpis">
-    <div class="kpi"><span class="kpi-label">PGC global</span><span class="kpi-value">{{ ind.pgc_global|num }} %</span><span class="kpi-note">aceptadas + ½ modificadas</span></div>
-    <div class="kpi"><span class="kpi-label">Recomendaciones</span><span class="kpi-value">{{ ind.recomendaciones }}</span><span class="kpi-note">{{ ind.decisiones }} con decisión</span></div>
-    <div class="kpi"><span class="kpi-label">Aceptadas</span><span class="kpi-value">{{ totales.aceptadas }}</span><span class="kpi-note normal">{{ (100 * totales.aceptadas / total_dec)|round(1) if total_dec else 0 }} %</span></div>
-    <div class="kpi"><span class="kpi-label">Modificadas</span><span class="kpi-value">{{ totales.modificadas }}</span><span class="kpi-note fuera_rango">{{ (100 * totales.modificadas / total_dec)|round(1) if total_dec else 0 }} %</span></div>
-    <div class="kpi"><span class="kpi-label">Rechazadas</span><span class="kpi-value">{{ totales.rechazadas }}</span><span class="kpi-note critico">{{ (100 * totales.rechazadas / total_dec)|round(1) if total_dec else 0 }} %</span></div>
+  <form class="filtros" method="get" aria-label="Filtros de los indicadores">
+    <div class="field"><label for="desde">Desde</label><input id="desde" name="desde" type="date" value="{{ f.desde }}"></div>
+    <div class="field"><label for="hasta">Hasta</label><input id="hasta" name="hasta" type="date" value="{{ f.hasta }}"></div>
+    <div class="field grow"><label for="medico">Médico</label>
+      <select id="medico" name="medico"><option value="">Todos</option>
+        {% for m in medicos %}<option value="{{ m.id_medico }}" {{ 'selected' if f.medico == m.id_medico }}>{{ m.medico }}</option>{% endfor %}
+      </select></div>
+    <div class="field grow"><label for="regla">Regla</label>
+      <select id="regla" name="regla"><option value="">Todas</option>
+        {% for r in reglas %}<option value="{{ r.id_regla }}" {{ 'selected' if f.regla == r.id_regla }}>{{ r.codigo }} · {{ r.nombre }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="periodo">Agrupar por</label>
+      <select id="periodo" name="periodo">{% for v, t in PERIODOS.items() %}<option value="{{ v }}" {{ 'selected' if f.periodo == v }}>{{ t }}</option>{% endfor %}</select></div>
+    <button class="btn" type="submit">{{ icono('buscar', 16) }} Aplicar</button>
+    <a class="btn sec" href="{{ url_for('rendimiento.inicio') }}">Limpiar</a>
+  </form>
+
+  <div class="kpis indicadores">
+    <div class="kpi"><span class="kpi-label">Concordancia</span><span class="kpi-value">{{ total.concordancia|num }}{{ ' %' if total.concordancia is not none }}</span><span class="kpi-note">aceptadas + ½ modificadas</span></div>
+    <div class="kpi"><span class="kpi-label">Recomendaciones</span><span class="kpi-value">{{ total.recomendaciones }}</span><span class="kpi-note">{{ total.decididas }} decididas · {{ total.pendientes }} pendientes</span></div>
+    <div class="kpi"><span class="kpi-label"><span class="pt aceptada"></span> Aceptadas</span><span class="kpi-value">{{ total.aceptadas }}</span><span class="kpi-note">{{ total.pct_aceptadas|num }} % de las decididas</span></div>
+    <div class="kpi"><span class="kpi-label"><span class="pt modificada"></span> Modificadas</span><span class="kpi-value">{{ total.modificadas }}</span><span class="kpi-note">{{ total.pct_modificadas|num }} % de las decididas</span></div>
+    <div class="kpi"><span class="kpi-label"><span class="pt rechazada"></span> Rechazadas</span><span class="kpi-value">{{ total.rechazadas }}</span><span class="kpi-note">{{ total.pct_rechazadas|num }} % de las decididas</span></div>
   </div>
-  {% if total_dec %}
-  <div class="barra-apilada" role="img" aria-label="Distribución de decisiones">
-    <span class="seg aceptada" style="width: {{ 100 * totales.aceptadas / total_dec }}%"></span>
-    <span class="seg modificada" style="width: {{ 100 * totales.modificadas / total_dec }}%"></span>
-    <span class="seg rechazada" style="width: {{ 100 * totales.rechazadas / total_dec }}%"></span>
-  </div>
-  <div class="leyenda small"><span class="pt aceptada"></span>Aceptadas <span class="pt modificada"></span>Modificadas <span class="pt rechazada"></span>Rechazadas</div>
-  {% endif %}
 </section>
 
+<script type="application/json" id="datos-rendimiento">{{ grafica|tojson }}</script>
+{% if total.recomendaciones %}
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Decisiones por {{ PERIODOS[f.periodo]|lower }}</h2><span class="card-sub">Recomendaciones decididas en cada periodo</span></div>
+    <div class="grafica" id="grafica-periodos" role="img" aria-label="Decisiones aceptadas, modificadas y rechazadas por periodo; los valores están en la tabla de abajo"></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Alertas por prioridad</h2><span class="card-sub">Recomendaciones generadas según su prioridad asignada</span></div>
+    <div class="grafica" id="grafica-prioridades" role="img" aria-label="Número de recomendaciones por prioridad"></div>
+  </section>
+</div>
+
 <section class="card">
-  <div class="card-head"><h2 class="card-title">Concordancia por regla y versión</h2><span class="card-sub">Una regla con PGC bajo y muchos rechazos pasa a revisión</span></div>
-  <div class="table-wrap"><table class="tabla">
-    <thead><tr><th>Regla</th><th>Versión</th><th class="num">Decididas</th><th style="width: 38%">Distribución</th><th class="num">PGC</th></tr></thead>
+  <div class="card-head"><h2 class="card-title">Recomendación contra decisión, por regla</h2><span class="card-sub">Qué hizo el médico con lo que sugirió cada regla</span></div>
+  <div class="grafica grafica-reglas" id="grafica-reglas" style="--filas: {{ por_regla|length }}" role="img" aria-label="Decisiones por regla; los valores están en la tabla"></div>
+  <div class="table-wrap"><table class="tabla compacta">
+    <thead><tr><th>Regla</th><th class="num">Recom.</th><th class="num">Decididas</th><th style="width: 28%">Distribución</th><th class="num">% acept. / modif. / rech.</th><th class="num">Concordancia</th></tr></thead>
     <tbody>
-    {% for r in por_regla %}
-      <tr>
-        <td><b>{{ r.regla }}</b> · {{ r.regla_nombre }}</td>
-        <td>v{{ r.numero_version }} {{ badge({'activa': 'activo', 'en_revision': 'amber', 'retirada': 'inactivo'}.get(r.estado_version, 'cerrado'), r.estado_version|replace('_', ' ')) }}</td>
-        <td class="num">{{ r.decididas }}</td>
-        <td>
-          <div class="barra-apilada fina" title="{{ r.aceptadas }} aceptadas · {{ r.modificadas }} modificadas · {{ r.rechazadas }} rechazadas">
-            <span class="seg aceptada" style="width: {{ 100 * r.aceptadas / r.decididas }}%"></span>
-            <span class="seg modificada" style="width: {{ 100 * r.modificadas / r.decididas }}%"></span>
-            <span class="seg rechazada" style="width: {{ 100 * r.rechazadas / r.decididas }}%"></span>
-          </div>
-        </td>
-        <td class="num"><b>{{ r.pgc|num }} %</b></td>
-      </tr>
-    {% else %}<tr><td colspan="5"><div class="vacio">Todavía no hay decisiones registradas.</div></td></tr>{% endfor %}
+    {% for r in por_regla %}<tr><td>{{ r.etiqueta }}</td>{{ fila_concordancia(r) }}</tr>{% endfor %}
     </tbody>
   </table></div>
 </section>
 
 <div class="grid-2">
   <section class="card">
-    <div class="card-head"><h2 class="card-title">Concordancia por médico</h2></div>
-    <div class="barras">
-      {% for m in por_medico %}
-      <div class="barra-fila">
-        <span class="barra-etq">{{ m.medico }}</span>
-        <span class="barra-pista"><span class="barra-valor" style="width: {{ m.pgc }}%"></span></span>
-        <span class="barra-num">{{ m.pgc|num }} % <span class="muted">({{ m.decididas }})</span></span>
-      </div>
-      {% else %}<div class="vacio">Sin datos.</div>{% endfor %}
-    </div>
+    <div class="card-head"><h2 class="card-title">Por {{ PERIODOS[f.periodo]|lower }}</h2></div>
+    <div class="table-wrap"><table class="tabla compacta">
+      <thead><tr><th>Periodo</th><th class="num">Recom.</th><th class="num">Decididas</th><th style="width: 30%">Distribución</th><th class="num">Concordancia</th></tr></thead>
+      <tbody>{% for r in por_periodo %}<tr><td>{{ r.etiqueta }}</td>{{ fila_concordancia(r, False) }}</tr>{% endfor %}</tbody>
+    </table></div>
   </section>
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Por médico</h2><span class="card-sub">Médico tratante que decide</span></div>
+    <div class="table-wrap"><table class="tabla compacta">
+      <thead><tr><th>Médico</th><th class="num">Recom.</th><th class="num">Decididas</th><th style="width: 30%">Distribución</th><th class="num">Concordancia</th></tr></thead>
+      <tbody>{% for r in por_medico %}<tr><td>{{ r.etiqueta }}</td>{{ fila_concordancia(r, False) }}</tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>
+{% else %}
+<section class="card"><div class="vacio">No hay recomendaciones con estos filtros.</div></section>
+{% endif %}
+
+<div class="grid-2">
   <section class="card">
     <div class="card-head"><h2 class="card-title">Consultas por especialidad</h2><span class="card-sub">vw_consultas_por_especialidad</span></div>
     {% set max_c = (especialidades|map(attribute='total_atenciones')|max) if especialidades else 0 %}
@@ -72,17 +103,20 @@
       {% else %}<div class="vacio">Sin datos.</div>{% endfor %}
     </div>
   </section>
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Indicadores de atención</h2><span class="card-sub">vw_indicadores_atencion · solo consultas cerradas</span></div>
+    <div class="table-wrap"><table class="tabla">
+      <thead><tr><th>Tipo</th><th class="num">Consultas cerradas</th><th class="num">Duración promedio</th></tr></thead>
+      <tbody>
+      {% for i in indicadores %}
+        <tr><td>{{ TIPO_CONSULTA.get(i.tipo_encuentro, i.tipo_encuentro) }}</td><td class="num">{{ i.total_encuentros }}</td><td class="num">{{ i.duracion_promedio_minutos|num }} min</td></tr>
+      {% else %}<tr><td colspan="3"><div class="vacio">Sin consultas cerradas.</div></td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
 </div>
-
-<section class="card">
-  <div class="card-head"><h2 class="card-title">Indicadores de atención</h2><span class="card-sub">vw_indicadores_atencion · solo consultas cerradas</span></div>
-  <div class="table-wrap"><table class="tabla">
-    <thead><tr><th>Tipo</th><th class="num">Consultas cerradas</th><th class="num">Duración promedio</th></tr></thead>
-    <tbody>
-    {% for i in indicadores %}
-      <tr><td>{{ TIPO_CONSULTA.get(i.tipo_encuentro, i.tipo_encuentro) }}</td><td class="num">{{ i.total_encuentros }}</td><td class="num">{{ i.duracion_promedio_minutos|num }} min</td></tr>
-    {% else %}<tr><td colspan="3"><div class="vacio">Sin consultas cerradas.</div></td></tr>{% endfor %}
-    </tbody>
-  </table></div>
-</section>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/highcharts@12.6.2/highcharts.js"></script>
+<script src="{{ url_for('static', filename='js/rendimiento.js') }}"></script>
 {% endblock %}

@@ -220,3 +220,27 @@ SELECT
 FROM auditoria a
 LEFT JOIN usuario u ON a.id_usuario = u.id_usuario
 GROUP BY u.username, a.tabla;
+
+-- Cada recomendación con su regla, versión, médico responsable y estado (pendiente o la decisión tomada).
+-- Base de los indicadores de concordancia (fn_indicadores_concordancia en funciones.sql).
+-- El médico responsable es el tratante de la consulta, que es quien decide (sp_registrar_decision_medica).
+CREATE OR REPLACE VIEW vw_concordancia AS
+SELECT r.id_recomendacion,
+       r.fecha_hora AS fecha_recomendacion,
+       r.prioridad_asignada,
+       r.id_encuentro,
+       rc.id_regla,
+       rc.codigo AS regla,
+       rc.nombre AS regla_nombre,
+       vr.numero_version,
+       COALESCE(dm.id_medico, e.id_medico) AS id_medico,
+       u.nombre || ' ' || u.apellido_paterno AS medico,
+       dm.tipo AS decision,
+       dm.fecha_hora AS fecha_decision,
+       COALESCE(dm.tipo, 'pendiente') AS estado
+FROM recomendacion r
+JOIN version_regla vr ON r.id_version_regla = vr.id_version_regla
+JOIN regla_clinica rc ON vr.id_regla = rc.id_regla
+JOIN encuentro e ON r.id_encuentro = e.id_encuentro
+LEFT JOIN decision_medica dm ON r.id_recomendacion = dm.id_recomendacion
+JOIN usuario u ON u.id_usuario = COALESCE(dm.id_medico, e.id_medico);

@@ -397,3 +397,46 @@ RETURNS TABLE (problema TEXT) LANGUAGE sql STABLE AS $$
     SELECT 'El texto de la recomendación está vacío.'
     FROM version_regla WHERE id_version_regla = p_id_version_regla AND length(trim(plantilla_texto)) = 0
 $$;
+
+-- =====================================================================
+-- Indicadores de concordancia entre el copiloto y el médico, calculados de los registros
+-- (vw_concordancia). Una sola consulta con GROUPING SETS devuelve el total y los cortes por médico,
+-- regla, periodo (día, semana o mes de la recomendación) y prioridad, con los filtros aplicados.
+-- concordancia = (aceptadas + ½ modificadas) / decididas, en porcentaje.
+-- =====================================================================
+CREATE OR REPLACE FUNCTION fn_indicadores_concordancia(
+    p_desde DATE, p_hasta DATE, p_id_medico BIGINT DEFAULT NULL, p_id_regla BIGINT DEFAULT NULL,
+    p_periodo TEXT DEFAULT 'month')
+RETURNS TABLE (dimension TEXT, clave TEXT, etiqueta TEXT, recomendaciones BIGINT, decididas BIGINT,
+               aceptadas BIGINT, modificadas BIGINT, rechazadas BIGINT, pendientes BIGINT,
+               pct_aceptadas NUMERIC, pct_modificadas NUMERIC, pct_rechazadas NUMERIC, concordancia NUMERIC)
+LANGUAGE sql STABLE AS $$
+    WITH base AS (
+        SELECT c.*, date_trunc(CASE WHEN p_periodo IN ('day', 'week', 'month') THEN p_periodo ELSE 'month' END,
+                               c.fecha_recomendacion)::DATE AS periodo
+        FROM vw_concordancia c
+        WHERE c.fecha_recomendacion >= p_desde AND c.fecha_recomendacion < p_hasta + 1
+          AND (p_id_medico IS NULL OR c.id_medico = p_id_medico)
+          AND (p_id_regla IS NULL OR c.id_regla = p_id_regla)
+    )
+    SELECT CASE WHEN GROUPING(id_medico) = 0 THEN 'medico'
+                WHEN GROUPING(id_regla) = 0 THEN 'regla'
+                WHEN GROUPING(periodo) = 0 THEN 'periodo'
+                WHEN GROUPING(prioridad_asignada) = 0 THEN 'prioridad'
+                ELSE 'total' END,
+           COALESCE(id_medico::TEXT, id_regla::TEXT, periodo::TEXT, prioridad_asignada::TEXT, 'total'),
+           COALESCE(medico, regla || ' · ' || regla_nombre, periodo::TEXT, prioridad_asignada::TEXT, 'Total'),
+           count(*),
+           count(decision),
+           count(*) FILTER (WHERE decision = 'aceptada'),
+           count(*) FILTER (WHERE decision = 'modificada'),
+           count(*) FILTER (WHERE decision = 'rechazada'),
+           count(*) FILTER (WHERE decision IS NULL),
+           round(100.0 * count(*) FILTER (WHERE decision = 'aceptada') / NULLIF(count(decision), 0), 1),
+           round(100.0 * count(*) FILTER (WHERE decision = 'modificada') / NULLIF(count(decision), 0), 1),
+           round(100.0 * count(*) FILTER (WHERE decision = 'rechazada') / NULLIF(count(decision), 0), 1),
+           round(100.0 * (count(*) FILTER (WHERE decision = 'aceptada')
+                          + 0.5 * count(*) FILTER (WHERE decision = 'modificada')) / NULLIF(count(decision), 0), 1)
+    FROM base
+    GROUP BY GROUPING SETS ((id_medico, medico), (id_regla, regla, regla_nombre), (periodo), (prioridad_asignada), ())
+$$;
