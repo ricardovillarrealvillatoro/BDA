@@ -14,6 +14,7 @@ from app.panel import bp as panel_bp
 from app.auditoria import bp as auditoria_bp
 from app.reportes import bp as reportes_bp
 from app.signos import bp as signos_bp
+from app.reglas import bp as reglas_bp
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-cambiar-esta-clave")
@@ -30,6 +31,7 @@ app.register_blueprint(panel_bp)
 app.register_blueprint(auditoria_bp)
 app.register_blueprint(reportes_bp)
 app.register_blueprint(signos_bp)
+app.register_blueprint(reglas_bp)
 
 # Páginas de error en español (templates/errores/error.html)
 ERRORES = {
@@ -86,6 +88,11 @@ def filtro_unidad(val):
 def filtro_operador(val):
     from app.explicaciones import OPERADORES
     return OPERADORES.get(val, val)
+
+@app.template_filter('fuente')
+def filtro_fuente(val):
+    from app.explicaciones import FUENTES
+    return FUENTES.get(val, val)
 
 @app.template_filter('num')
 def filtro_num(val):

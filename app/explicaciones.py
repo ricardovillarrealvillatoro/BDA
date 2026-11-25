@@ -17,6 +17,11 @@ from app.mongo import mongo, oid
 AVISO = ("Recomendación simulada con fines académicos, generada por reglas configurables. "
          "No es un diagnóstico: la decisión clínica final corresponde siempre al médico tratante.")
 
+# Fuentes de variable_clinica.fuente como se leen en pantalla
+FUENTES = {'laboratorio': 'laboratorio', 'signo_vital': 'signo vital', 'diagnostico': 'diagnóstico',
+           'antecedente': 'antecedente', 'medicamento': 'medicamento', 'alergia': 'alergia',
+           'variante': 'variante genómica', 'imagen': 'imagen'}
+
 OPERADORES = {'lt': '<', 'le': '≤', 'gt': '>', 'ge': '≥', 'eq': '=', 'entre': 'entre',
               'fuera_rango': 'fuera del rango de referencia', 'critico': 'en rango crítico',
               'existe': 'existe', 'no_existe': 'no existe'}
@@ -152,7 +157,7 @@ def construir_explicacion(cur, id_recomendacion, origen):
             ventana = f", últimas {c['ventana_horas']} h" if c['ventana_horas'] else ''
             fecha = f", {c['fecha_dato']:%d/%m/%Y %H:%M}" if c['fecha_dato'] else ''
             critico = ' — valor CRÍTICO' if c['estado_dato'] == 'critico' else ''
-            pasos.append(f"{'  ' * nivel}{marca} {regla}: {dato}{critico} ({c['fuente']}{fecha}{ventana}).")
+            pasos.append(f"{'  ' * nivel}{marca} {regla}: {dato}{critico} ({FUENTES.get(c['fuente'], c['fuente'])}{fecha}{ventana}).")
         for s in nodo['subgrupos']:
             describir(s, nivel + 1)
         requisito = {'AND': 'todas', 'OR': 'al menos una'}.get(nodo['operador'], f"al menos {nodo['min_cumplidas']}")

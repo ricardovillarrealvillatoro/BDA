@@ -1099,3 +1099,62 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 @media (max-width: 900px) {
   .detalle-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Editor de reglas (templates/reglas/) ---------- */
+.regla-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+.grupo {
+  border-left: 3px solid var(--teal-100);
+  padding: 8px 0 8px 14px;
+  margin: 6px 0 6px calc(var(--nivel, 0) * 8px);
+  display: grid;
+  gap: 6px;
+}
+
+.grupo-cabeza { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.en-linea { display: inline-flex; align-items: center; gap: 6px; }
+.en-linea select, .subgrupo-form select, .corto {
+  padding: 5px 8px;
+  border: 1px solid var(--slate-300);
+  border-radius: var(--radius);
+  font-size: 12px;
+  background: #fff;
+}
+.corto { width: 64px; }
+
+.condiciones { display: grid; gap: 4px; }
+.condiciones li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+
+.btn-texto {
+  background: none;
+  border: 0;
+  color: var(--red-700);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.btn-texto:hover { text-decoration: underline; }
+
+.agregar summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--teal-700); }
+.agregar[open] { background: var(--slate-50); border-radius: var(--radius); padding: 10px 12px; }
+.condicion-form { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin: 10px 0; }
+.subgrupo-form { border-top: 1px dashed var(--slate-200); padding-top: 10px; }
+
+.problemas { display: grid; gap: 4px; color: var(--red-700); font-size: 13px; list-style: disc; padding-left: 18px; }
+.ok-texto { color: var(--teal-700); font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.acciones-version { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--slate-200); }
+
+.versiones { display: grid; gap: 8px; }
+.versiones li { display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--radius); }
+.versiones li.actual { background: var(--teal-50); }
+.versiones a { font-weight: 600; }
+
+@media (max-width: 1100px) {
+  .regla-layout { grid-template-columns: 1fr; }
+  .condicion-form { grid-template-columns: 1fr; }
+}

@@ -304,3 +304,96 @@ BEGIN
     END;
 END;
 $$;
+
+-- =====================================================================
+-- Editor de reglas: validación de condiciones y de versiones completas
+-- =====================================================================
+
+-- Problemas de una condición (lista vacía si es válida). La usan sp_agregar_condicion, para avisar
+-- en cuanto se captura, y fn_validar_version_regla, antes de activar una versión.
+CREATE OR REPLACE FUNCTION fn_problemas_condicion(p_id_variable BIGINT, p_id_operador BIGINT, p_valor NUMERIC,
+                                                  p_valor_2 NUMERIC, p_codigo TEXT, p_id_unidad BIGINT)
+RETURNS TEXT[] LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v         variable_clinica%ROWTYPE;
+    v_op      operador%ROWTYPE;
+    v_mag_var TEXT;
+    v_mag_c   TEXT;
+    p         TEXT[] := '{}';
+BEGIN
+    SELECT * INTO v FROM variable_clinica WHERE id_variable = p_id_variable;
+    IF NOT FOUND THEN
+        RETURN ARRAY['La variable clínica no existe.'];
+    END IF;
+    SELECT * INTO v_op FROM operador WHERE id_operador = p_id_operador;
+    IF NOT FOUND THEN
+        RETURN ARRAY['El operador no existe.'];
+    END IF;
+
+    IF v_op.simbolo IN ('lt', 'le', 'gt', 'ge', 'eq', 'entre') THEN
+        IF v.tipo_valor <> 'numerico' THEN
+            p := p || format('«%s» es de tipo %s: no se compara con «%s»; use existe o no existe.', v.nombre,
+                             CASE v.tipo_valor WHEN 'codigo' THEN 'código' ELSE v.tipo_valor END, v_op.nombre);
+        ELSIF p_valor IS NULL THEN
+            p := p || format('Falta el valor con el que se compara «%s».', v.nombre);
+        ELSIF v_op.simbolo = 'entre' AND (p_valor_2 IS NULL OR p_valor_2 <= p_valor) THEN
+            p := p || format('«entre» necesita un valor mínimo y uno máximo mayor que el mínimo (%s).', v.nombre);
+        END IF;
+    END IF;
+    IF v_op.simbolo IN ('fuera_rango', 'critico') AND v.fuente NOT IN ('laboratorio', 'signo_vital') THEN
+        p := p || format('«%s» solo aplica a laboratorio o signos vitales, no a «%s».', v_op.nombre, v.nombre);
+    END IF;
+    IF v.tipo_valor = 'codigo' AND NULLIF(trim(p_codigo), '') IS NULL THEN
+        p := p || format('Falta el código (CIE-10 o ATC) que se busca en «%s».', v.nombre);
+    END IF;
+    -- El código debe coincidir con algo del catálogo, o la condición nunca podría cumplirse
+    IF v.tipo_valor = 'codigo' AND NULLIF(trim(p_codigo), '') IS NOT NULL THEN
+        IF v.fuente IN ('diagnostico', 'antecedente')
+           AND NOT EXISTS (SELECT 1 FROM catalogo_cie10 WHERE codigo_cie10 LIKE trim(p_codigo) || '%') THEN
+            p := p || format('El código CIE-10 «%s» no coincide con ningún diagnóstico del catálogo.', p_codigo);
+        ELSIF v.fuente IN ('medicamento', 'alergia')
+           AND NOT EXISTS (SELECT 1 FROM principio_activo WHERE codigo_atc LIKE trim(p_codigo) || '%') THEN
+            p := p || format('El código ATC «%s» no coincide con ningún principio activo del catálogo.', p_codigo);
+        END IF;
+    END IF;
+    -- La unidad de la condición debe medir lo mismo que el dato (se convierte con factor_a_base)
+    IF p_id_unidad IS NOT NULL THEN
+        SELECT u.magnitud INTO v_mag_var FROM unidad u
+        WHERE u.id_unidad = COALESCE((SELECT id_unidad FROM prueba WHERE id_prueba = v.id_prueba),
+                                     (SELECT id_unidad FROM tipo_signo_vital WHERE id_tipo_signo = v.id_tipo_signo));
+        SELECT magnitud INTO v_mag_c FROM unidad WHERE id_unidad = p_id_unidad;
+        IF v_mag_var IS NULL OR v_mag_c IS DISTINCT FROM v_mag_var THEN
+            p := p || format('La unidad elegida (%s) no corresponde a «%s».', COALESCE(v_mag_c, '?'), v.nombre);
+        END IF;
+    END IF;
+    RETURN p;
+END;
+$$;
+
+-- Problemas de una versión de regla completa; si no devuelve filas, la versión se puede activar.
+CREATE OR REPLACE FUNCTION fn_validar_version_regla(p_id_version_regla BIGINT)
+RETURNS TABLE (problema TEXT) LANGUAGE sql STABLE AS $$
+    -- Un solo grupo raíz
+    SELECT format('La versión debe tener exactamente un grupo raíz (tiene %s).', count(*))
+    FROM grupo_condicion WHERE id_version_regla = p_id_version_regla AND id_grupo_padre IS NULL
+    HAVING count(*) <> 1
+    UNION ALL
+    -- Grupos sin contenido y AL_MENOS imposibles de cumplir
+    SELECT CASE WHEN n = 0 THEN format('El grupo %s (%s) no tiene condiciones ni subgrupos.', id_grupo, operador_logico)
+                ELSE format('El grupo %s pide al menos %s, pero solo tiene %s elemento(s).', id_grupo, min_cumplidas, n) END
+    FROM (SELECT g.id_grupo, g.operador_logico, g.min_cumplidas,
+                 (SELECT count(*) FROM condicion_regla c WHERE c.id_grupo = g.id_grupo)
+                 + (SELECT count(*) FROM grupo_condicion h WHERE h.id_grupo_padre = g.id_grupo) AS n
+          FROM grupo_condicion g WHERE g.id_version_regla = p_id_version_regla) x
+    WHERE n = 0 OR (operador_logico = 'AL_MENOS' AND min_cumplidas > n)
+    UNION ALL
+    -- Cada condición
+    SELECT format('Condición %s: %s', c.id_condicion, unnest(fn_problemas_condicion(
+               c.id_variable, c.id_operador, c.valor_numerico, c.valor_numerico_2, c.valor_codigo, c.id_unidad)))
+    FROM condicion_regla c JOIN grupo_condicion g ON c.id_grupo = g.id_grupo
+    WHERE g.id_version_regla = p_id_version_regla
+    UNION ALL
+    -- Encabezado
+    SELECT 'El texto de la recomendación está vacío.'
+    FROM version_regla WHERE id_version_regla = p_id_version_regla AND length(trim(plantilla_texto)) = 0
+$$;

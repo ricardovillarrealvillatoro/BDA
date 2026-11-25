@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Nueva regla clínica{% endblock %}
+{% block acciones %}<a class="btn sec" href="{{ url_for('reglas.lista') }}">← Reglas</a>{% endblock %}
+{% block content %}
+<section class="card">
+  <form method="post" class="form-grid" data-validar novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="codigo">Código <span class="req">*</span></label>
+      <input id="codigo" name="codigo" value="{{ f.get('codigo') or '' }}" required maxlength="10" placeholder="RC-90" data-mayusculas data-mensaje="Escriba el código."></div>
+    <div class="field"><label for="nombre">Nombre <span class="req">*</span></label>
+      <input id="nombre" name="nombre" value="{{ f.get('nombre') or '' }}" required maxlength="150" data-mensaje="Escriba el nombre."></div>
+    <div class="field full"><label for="descripcion">Descripción</label>
+      <textarea id="descripcion" name="descripcion" maxlength="1000">{{ f.get('descripcion') or '' }}</textarea></div>
+    {% include "reglas/_encabezado.html" %}
+    <div class="form-actions full"><button class="btn" type="submit">Crear regla (versión 1 en borrador)</button></div>
+  </form>
+  <p class="small muted">Se crea la versión 1 en borrador con un grupo raíz AND. Después agregue condiciones, pruébela y actívela.</p>
+</section>
+{% endblock %}

@@ -205,3 +205,63 @@ $$;
 CREATE OR REPLACE TRIGGER tg_decision_inmutable
     BEFORE UPDATE OR DELETE ON decision_medica
     FOR EACH ROW EXECUTE FUNCTION fn_decision_inmutable();
+
+-- =====================================================================
+-- Editor de reglas: una versión publicada (activa, en revisión o retirada) es inmutable, porque las
+-- recomendaciones y su evidencia apuntan a ella. Solo puede cambiar su estado y su fin de vigencia;
+-- para cambiar condiciones se crea una versión nueva (sp_nueva_version_regla).
+-- =====================================================================
+CREATE OR REPLACE FUNCTION fn_version_regla_publicada() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        IF OLD.estado <> 'borrador' THEN
+            RAISE EXCEPTION 'La versión % ya fue publicada: no se elimina, se retira.', OLD.numero_version;
+        END IF;
+        RETURN OLD;
+    END IF;
+    IF OLD.estado <> 'borrador'
+       AND (to_jsonb(NEW) - 'estado' - 'vigente_hasta') <> (to_jsonb(OLD) - 'estado' - 'vigente_hasta') THEN
+        RAISE EXCEPTION 'La versión % de la regla ya fue publicada: cree una versión nueva para cambiarla.',
+            OLD.numero_version;
+    END IF;
+    IF OLD.estado <> 'borrador' AND NEW.estado = 'borrador' THEN
+        RAISE EXCEPTION 'Una versión publicada no vuelve a borrador.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER tg_version_regla_publicada
+    BEFORE UPDATE OR DELETE ON version_regla
+    FOR EACH ROW EXECUTE FUNCTION fn_version_regla_publicada();
+
+-- Grupos y condiciones solo se agregan, cambian o quitan en versiones en borrador
+CREATE OR REPLACE FUNCTION fn_contenido_regla_en_borrador() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_estado VARCHAR(12);
+    v_numero SMALLINT;
+BEGIN
+    IF TG_TABLE_NAME = 'grupo_condicion' THEN
+        SELECT estado, numero_version INTO v_estado, v_numero FROM version_regla
+        WHERE id_version_regla = COALESCE(NEW.id_version_regla, OLD.id_version_regla);
+    ELSE
+        SELECT v.estado, v.numero_version INTO v_estado, v_numero
+        FROM grupo_condicion g JOIN version_regla v ON g.id_version_regla = v.id_version_regla
+        WHERE g.id_grupo = COALESCE(NEW.id_grupo, OLD.id_grupo);
+    END IF;
+    IF v_estado <> 'borrador' THEN
+        RAISE EXCEPTION 'La versión % de la regla ya fue publicada (%): sus condiciones no se modifican.',
+            v_numero, v_estado;
+    END IF;
+    RETURN COALESCE(NEW, OLD);
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER tg_grupo_en_borrador
+    BEFORE INSERT OR UPDATE OR DELETE ON grupo_condicion
+    FOR EACH ROW EXECUTE FUNCTION fn_contenido_regla_en_borrador();
+CREATE OR REPLACE TRIGGER tg_condicion_en_borrador
+    BEFORE INSERT OR UPDATE OR DELETE ON condicion_regla
+    FOR EACH ROW EXECUTE FUNCTION fn_contenido_regla_en_borrador();

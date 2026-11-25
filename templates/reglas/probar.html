@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "partials/_macros.html" import badge, PRIORIDAD, ESTADO_RESULTADO %}
+{% block title %}Probar {{ v.codigo }} v{{ v.numero_version }}{% endblock %}
+{% block subtitulo %}<div class="sub">{{ v.nombre }} · escenario simulado con datos ficticios: nada se guarda</div>{% endblock %}
+{% block acciones %}<a class="btn sec" href="{{ url_for('reglas.detalle', id_regla=v.id_regla, version=v.id_version_regla) }}">← Volver a la regla</a>{% endblock %}
+{% block content %}
+<div class="grid-2">
+  <section class="card">
+    <h2 class="card-title">Escenario</h2>
+    <p class="small muted">Se crean un paciente y una consulta ficticios con estos datos, el motor evalúa la regla y todo
+      se descarta con ROLLBACK. Deje vacío un valor para simular que no hay dato.</p>
+    <form method="post" class="form-grid" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="sexo">Sexo</label>
+        <select id="sexo" name="sexo"><option value="F" {{ 'selected' if f.get('sexo') != 'M' }}>Femenino</option><option value="M" {{ 'selected' if f.get('sexo') == 'M' }}>Masculino</option></select></div>
+      <div class="field"><label for="edad">Edad</label><input id="edad" name="edad" type="number" min="0" max="110" value="{{ f.get('edad') or 55 }}"></div>
+      {% for n in numericas %}
+      <div class="field"><label for="var_{{ n.id_variable }}">{{ n.nombre }}</label>
+        <input id="var_{{ n.id_variable }}" name="var_{{ n.id_variable }}" inputmode="decimal" value="{{ f.get('var_' ~ n.id_variable) or '' }}">
+        <span class="field-help">{{ n.fuente|fuente }} · {{ n.condiciones|join('; ') }}</span></div>
+      {% endfor %}
+      {% for c in codigos %}
+      <label class="check full"><input type="checkbox" name="cod_{{ c.clave }}" value="1" {{ 'checked' if f.get('cod_' ~ c.clave) }}>
+        <span>{{ c.nombre }}: <b class="mono">{{ c.codigo }}</b> <span class="muted small">({{ c.fuente|fuente }})</span></span></label>
+      {% endfor %}
+      {% if not numericas and not codigos %}<p class="muted full">La versión no tiene condiciones todavía.</p>{% endif %}
+      <label class="check full"><input type="checkbox" name="incluir_activas" value="1" {{ 'checked' if f.get('incluir_activas') }}>
+        <span>Evaluar también las demás reglas activas con estos datos</span></label>
+      <div class="form-actions full"><button class="btn" type="submit">Probar regla</button></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Resultado</h2>
+    {% if not resultado %}
+      <div class="vacio">Capture un escenario y pruebe la regla.</div>
+    {% else %}
+      <p>{% if resultado.se_cumple %}{{ badge('red', 'La regla se cumple') }}{% else %}{{ badge('cerrado', 'La regla no se cumple') }}{% endif %}
+        <span class="small muted">Paciente ficticio: {{ 'mujer' if resultado.sexo == 'F' else 'hombre' }} de {{ resultado.edad }} años.
+        Datos: {{ resultado.datos|join(' · ') or 'ninguno' }}.</span></p>
+      {% for a in resultado.avisos %}<p class="flash warning">{{ a }}</p>{% endfor %}
+
+      <h3 class="mini-title">Condiciones evaluadas</h3>
+      <div class="table-wrap"><table class="tabla">
+        <thead><tr><th>Condición</th><th>Dato</th><th>Estado</th><th>Cumple</th></tr></thead>
+        <tbody>
+        {% for c in resultado.condiciones %}
+          {% set r = c.resultado %}
+          <tr><td class="small">{{ c.texto }}</td>
+            <td class="small">{% if r and r.valor_observado %}{{ r.valor_observado }} {{ r.unidad|unidad }}{% else %}<span class="muted">sin dato</span>{% endif %}</td>
+            <td>{% if r and r.critico %}{{ badge('critico', 'Crítico') }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td>{% if r and r.cumplida %}<span class="ok">✓</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+
+      <h3 class="mini-title">Recomendaciones que saldrían</h3>
+      {% for rec in resultado.recomendaciones %}
+      <article class="suggestion {{ rec.prioridad.asignada }}">
+        <div class="suggestion-kicker">
+          <span>{{ rec.regla.codigo }} v{{ rec.regla.numero_version }} · {{ rec.regla.nombre|upper }}{% if not rec.es_la_probada %} · otra regla activa{% endif %}</span>
+          {{ badge(rec.prioridad.asignada, PRIORIDAD[rec.prioridad.asignada]) }}
+        </div>
+        <p class="suggestion-text">{{ rec.texto }}</p>
+        <p class="suggestion-meta">Prioridad: {{ rec.prioridad.motivo }}.</p>
+        <details class="explicacion"><summary>Explicación</summary>
+          <ul>{% for paso in rec.razonamiento %}<li>{{ paso }}</li>{% endfor %}</ul></details>
+      </article>
+      {% else %}
+      <div class="vacio">Con estos datos el copiloto no generaría recomendaciones.</div>
+      {% endfor %}
+      <p class="small muted">Simulación: no se guardó ningún paciente, consulta, recomendación ni registro de auditoría.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

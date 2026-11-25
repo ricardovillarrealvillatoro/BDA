@@ -167,7 +167,7 @@
     <thead><tr><th>Fuente</th><th>Concepto</th><th>Valor</th><th>Fecha</th></tr></thead>
     <tbody>
     {% for c in contexto %}
-      <tr><td>{{ badge('blue sin-punto', c.fuente|replace('_', ' ')) }}</td><td>{{ c.concepto }}</td><td>{{ c.valor or '—' }} {{ c.unidad or '' }}</td><td class="small">{{ c.fecha|fecha }}</td></tr>
+      <tr><td>{{ badge('blue sin-punto', c.fuente|fuente) }}</td><td>{{ c.concepto }}</td><td>{{ c.valor or '—' }} {{ c.unidad or '' }}</td><td class="small">{{ c.fecha|fecha }}</td></tr>
     {% else %}<tr><td colspan="4"><div class="vacio">Sin datos clínicos.</div></td></tr>{% endfor %}
     </tbody>
   </table></div>

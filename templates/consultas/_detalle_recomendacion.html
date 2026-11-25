@@ -66,7 +66,7 @@
         <tr>
           <td class="mono">#{{ e.id_evidencia }}</td>
           <td>{{ e.variable }} <span class="mono">{{ e.operador|operador }} {{ e.umbral or '' }}{% if e.umbral_2 %} y {{ e.umbral_2 }}{% endif %} {{ e.unidad_umbral|unidad }}</span>
-            <br><span class="small muted">{{ e.fuente|replace('_', ' ') }} · grupo {{ e.operador_logico }}{% if e.min_cumplidas %} ({{ e.min_cumplidas }}){% endif %}{% if e.ventana_horas %} · últimas {{ e.ventana_horas }} h{% endif %}</span></td>
+            <br><span class="small muted">{{ e.fuente|fuente }} · grupo {{ e.operador_logico }}{% if e.min_cumplidas %} ({{ e.min_cumplidas }}){% endif %}{% if e.ventana_horas %} · últimas {{ e.ventana_horas }} h{% endif %}</span></td>
           <td>{{ e.valor_observado or 'sin dato' }} {{ e.unidad|unidad }}{% if e.fecha_dato %}<br><span class="small muted">{{ e.fecha_dato|fechahora }}</span>{% endif %}</td>
           <td>{% if e.estado_dato %}{{ badge(e.estado_dato, ESTADO_RESULTADO[e.estado_dato]) }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td class="small">{% if e.origen %}<span class="mono">{{ e.origen[0] }} #{{ e.origen[1] }}</span>{% else %}<span class="muted">—</span>{% endif %}

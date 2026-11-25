@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "partials/_macros.html" import badge, PRIORIDAD %}
+{% block title %}Reglas clínicas{% endblock %}
+{% block subtitulo %}<div class="sub">Reglas configurables del copiloto: cada cambio crea una versión nueva</div>{% endblock %}
+{% block acciones %}{% if puede_ver('reglas.nueva') %}<a class="btn" href="{{ url_for('reglas.nueva') }}">{{ icono('mas', 16) }} Nueva regla</a>{% endif %}{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="table-wrap">
+    <table class="tabla">
+      <thead><tr><th>Código</th><th>Regla</th><th>Versión activa</th><th>Acción</th><th>Prioridad base</th><th class="num">Versiones</th><th class="num">Recomendaciones</th><th class="num">Aceptadas</th></tr></thead>
+      <tbody>
+      {% for r in reglas %}
+        <tr>
+          <td class="mono"><a class="link" href="{{ url_for('reglas.detalle', id_regla=r.id_regla) }}">{{ r.codigo }}</a></td>
+          <td><a class="link" href="{{ url_for('reglas.detalle', id_regla=r.id_regla) }}">{{ r.nombre }}</a>
+            {% if r.borrador %}<br>{{ badge('amber', 'Borrador v' ~ r.borrador) }}{% endif %}</td>
+          <td>{% if r.version_activa %}{{ badge('teal', 'v' ~ r.version_activa) }}{% else %}{{ badge('cerrado', 'Sin versión activa') }}{% endif %}</td>
+          <td>{{ TIPO_ACCION.get(r.tipo_accion, '—') }}</td>
+          <td>{% if r.prioridad_base %}{{ badge(r.prioridad_base, PRIORIDAD[r.prioridad_base]) }}{% else %}—{% endif %}</td>
+          <td class="num">{{ r.versiones }}</td>
+          <td class="num">{{ r.recomendaciones }}</td>
+          <td class="num">{% if r.decididas %}{{ (100 * r.aceptadas / r.decididas)|round|int }} %{% else %}—{% endif %}</td>
+        </tr>
+      {% else %}<tr><td colspan="8"><div class="vacio">Sin reglas.</div></td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">Solo las versiones activas y vigentes se evalúan. Una versión publicada no se modifica: se crea una versión nueva, se prueba y se activa.</p>
+</section>
+{% endblock %}

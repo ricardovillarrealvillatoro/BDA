@@ -42,10 +42,11 @@
           {{ enlace('laboratorio.inicio', 'laboratorio', 'Laboratorio') }}
           {{ enlace('reportes.inicio', 'informes', 'Informes médicos') }}
         </div>
-        {% if puede_ver('medicos.lista') or puede_ver('rendimiento.inicio') or puede_ver('auditoria.inicio') or puede_ver('consultas_sql.inicio') %}
+        {% if puede_ver('medicos.lista') or puede_ver('reglas.lista') or puede_ver('rendimiento.inicio') or puede_ver('auditoria.inicio') or puede_ver('consultas_sql.inicio') %}
         <div class="nav-section">
           <div class="nav-label">GOBERNANZA</div>
           {{ enlace('medicos.lista', 'medicos', 'Médicos') }}
+          {{ enlace('reglas.lista', 'copiloto', 'Reglas clínicas') }}
           {{ enlace('rendimiento.inicio', 'rendimiento', 'Rendimiento') }}
           {{ enlace('auditoria.inicio', 'auditoria', 'Auditoría') }}
           {{ enlace('consultas_sql.inicio', 'sql', 'Consultas SQL') }}

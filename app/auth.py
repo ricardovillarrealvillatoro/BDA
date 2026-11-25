@@ -22,6 +22,20 @@ PERMISOS = {
     "consultas_sql": {"admin_clinico", "auditor"},
     "medicos": {"medico", "admin_clinico", "auditor"},
     "signos": {"medico", "admin_clinico"},
+    # Reglas clínicas: todos las consultan; solo el administrador clínico las edita; médicos y
+    # administradores las prueban con escenarios simulados (no se guarda nada)
+    "reglas": {"medico", "admin_clinico", "auditor"},
+    "reglas.nueva": {"admin_clinico"},
+    "reglas.nueva_version": {"admin_clinico"},
+    "reglas.editar_version": {"admin_clinico"},
+    "reglas.agregar_grupo": {"admin_clinico"},
+    "reglas.editar_grupo": {"admin_clinico"},
+    "reglas.eliminar_grupo": {"admin_clinico"},
+    "reglas.agregar_condicion": {"admin_clinico"},
+    "reglas.eliminar_condicion": {"admin_clinico"},
+    "reglas.activar": {"admin_clinico"},
+    "reglas.desactivar": {"admin_clinico"},
+    "reglas.probar": {"medico", "admin_clinico"},
     # Permisos por acción: tienen prioridad sobre los del Blueprint completo
     "medicos.nuevo": {"admin_clinico"},
     "medicos.editar": {"admin_clinico"},

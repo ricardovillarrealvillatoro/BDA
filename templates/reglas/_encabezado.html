@@ -1,0 +1,23 @@
+{# Campos del encabezado de una versión de regla (protocolo, acción, fármaco, prioridad y texto).
+   Variables: f (valores), cat (catálogos) #}
+<div class="field"><label for="id_version_protocolo">Protocolo <span class="req">*</span></label>
+  <select id="id_version_protocolo" name="id_version_protocolo" required data-mensaje="Seleccione el protocolo.">
+    <option value="">Seleccione…</option>
+    {% for p in cat.protocolos %}<option value="{{ p.id_version_protocolo }}" {{ 'selected' if f.get('id_version_protocolo')|string == p.id_version_protocolo|string }}>{{ p.codigo }} v{{ p.version }} · {{ p.nombre }}</option>{% endfor %}
+  </select></div>
+<div class="field"><label for="tipo_accion">Acción <span class="req">*</span></label>
+  <select id="tipo_accion" name="tipo_accion" required>
+    {% for v, t in TIPO_ACCION.items() %}<option value="{{ v }}" {{ 'selected' if f.get('tipo_accion') == v }}>{{ t }}</option>{% endfor %}
+  </select></div>
+<div class="field"><label for="id_pa_objetivo">Principio activo</label>
+  <select id="id_pa_objetivo" name="id_pa_objetivo">
+    <option value="">— (solo para sugerir o evitar)</option>
+    {% for p in cat.principios %}<option value="{{ p.id_principio_activo }}" {{ 'selected' if f.get('id_pa_objetivo')|string == p.id_principio_activo|string }}>{{ p.nombre }} · {{ p.codigo_atc }}</option>{% endfor %}
+  </select></div>
+<div class="field"><label for="prioridad_base">Prioridad base <span class="req">*</span></label>
+  <select id="prioridad_base" name="prioridad_base" required>
+    {% for p in PRIORIDADES %}<option value="{{ p }}" {{ 'selected' if (f.get('prioridad_base') or 'media') == p }}>{{ p|capitalize }}</option>{% endfor %}
+  </select>
+  <span class="field-help">Sube un nivel si algún dato que cumple está en rango crítico</span></div>
+<div class="field full"><label for="plantilla_texto">Texto de la recomendación <span class="req">*</span></label>
+  <textarea id="plantilla_texto" name="plantilla_texto" required maxlength="500" data-mensaje="Escriba el texto de la recomendación.">{{ f.get('plantilla_texto') or '' }}</textarea></div>

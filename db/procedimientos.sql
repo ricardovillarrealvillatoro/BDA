@@ -1,5 +1,5 @@
 -- =====================================================================
--- MedAssist · Procedimientos almacenados (17, se invocan con CALL desde Flask)
+-- MedAssist · Procedimientos almacenados (27, se invocan con CALL desde Flask)
 -- Documentación completa (parámetros, tablas, reglas, excepciones, ejemplos y
 -- resultados obtenidos): docs/procedimientos.md
 -- =====================================================================
@@ -642,5 +642,307 @@ BEGIN
 
         p_generadas := p_generadas || v_id_rec;
     END LOOP;
+END;
+$$;
+
+-- =====================================================================
+-- Editor de reglas. Solo una versión en borrador se edita; una versión publicada (activa, en revisión o
+-- retirada) es inmutable (triggers) y para cambiarla se crea una versión nueva a partir de ella.
+-- =====================================================================
+
+-- Regla nueva con su versión 1 en borrador y un grupo raíz AND vacío
+CREATE OR REPLACE PROCEDURE sp_crear_regla(
+    IN p_codigo VARCHAR(10),
+    IN p_nombre VARCHAR(150),
+    IN p_descripcion TEXT,
+    IN p_id_version_protocolo BIGINT,
+    IN p_tipo_accion VARCHAR(10),
+    IN p_id_pa_objetivo BIGINT,
+    IN p_prioridad_base VARCHAR(8),
+    IN p_plantilla_texto TEXT,
+    IN p_id_autor BIGINT,
+    OUT p_id_regla BIGINT,
+    OUT p_id_version_regla BIGINT
+)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NULLIF(trim(p_codigo), '') IS NULL OR NULLIF(trim(p_nombre), '') IS NULL THEN
+        RAISE EXCEPTION 'El código y el nombre de la regla son obligatorios.';
+    END IF;
+    IF EXISTS (SELECT 1 FROM regla_clinica WHERE upper(codigo) = upper(trim(p_codigo))) THEN
+        RAISE EXCEPTION 'Ya existe una regla con el código %.', upper(trim(p_codigo))
+            USING ERRCODE = 'unique_violation', COLUMN = 'codigo';
+    END IF;
+    IF EXISTS (SELECT 1 FROM regla_clinica WHERE lower(nombre) = lower(trim(p_nombre))) THEN
+        RAISE EXCEPTION 'Ya existe una regla llamada «%».', trim(p_nombre)
+            USING ERRCODE = 'unique_violation', COLUMN = 'nombre';
+    END IF;
+    IF NULLIF(trim(p_plantilla_texto), '') IS NULL THEN
+        RAISE EXCEPTION 'Escriba el texto de la recomendación.' USING COLUMN = 'plantilla_texto';
+    END IF;
+    IF p_tipo_accion IN ('sugerir', 'evitar') AND p_id_pa_objetivo IS NULL THEN
+        RAISE EXCEPTION 'Para «%» indique el principio activo.', p_tipo_accion USING COLUMN = 'id_pa_objetivo';
+    END IF;
+
+    INSERT INTO regla_clinica (codigo, nombre, descripcion)
+    VALUES (upper(trim(p_codigo)), trim(p_nombre), NULLIF(trim(p_descripcion), ''))
+    RETURNING id_regla INTO p_id_regla;
+
+    INSERT INTO version_regla (id_regla, numero_version, id_version_protocolo, tipo_accion, id_pa_objetivo,
+                               prioridad_base, plantilla_texto, vigente_desde, estado, id_autor)
+    VALUES (p_id_regla, 1, p_id_version_protocolo, p_tipo_accion,
+            CASE WHEN p_tipo_accion IN ('sugerir', 'evitar') THEN p_id_pa_objetivo END,
+            p_prioridad_base, trim(p_plantilla_texto), CURRENT_DATE, 'borrador', p_id_autor)
+    RETURNING id_version_regla INTO p_id_version_regla;
+
+    INSERT INTO grupo_condicion (id_version_regla, id_grupo_padre, operador_logico, orden)
+    VALUES (p_id_version_regla, NULL, 'AND', 1);
+END;
+$$;
+
+-- Versión nueva (borrador) de una regla, copiando encabezado, grupos y condiciones de su última versión
+CREATE OR REPLACE PROCEDURE sp_nueva_version_regla(
+    IN p_id_regla BIGINT,
+    IN p_id_autor BIGINT,
+    OUT p_id_version_regla BIGINT
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_base     version_regla%ROWTYPE;
+    v_borrador SMALLINT;
+    g          RECORD;
+    v_nuevo    BIGINT;
+BEGIN
+    PERFORM 1 FROM regla_clinica WHERE id_regla = p_id_regla FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La regla % no existe.', p_id_regla;
+    END IF;
+    SELECT numero_version INTO v_borrador FROM version_regla WHERE id_regla = p_id_regla AND estado = 'borrador';
+    IF FOUND THEN
+        RAISE EXCEPTION 'La regla ya tiene la versión % en borrador: edítela en lugar de crear otra.', v_borrador;
+    END IF;
+    SELECT * INTO v_base FROM version_regla WHERE id_regla = p_id_regla ORDER BY numero_version DESC LIMIT 1;
+
+    INSERT INTO version_regla (id_regla, numero_version, id_version_protocolo, tipo_accion, id_pa_objetivo,
+                               prioridad_base, plantilla_texto, vigente_desde, estado, id_autor)
+    VALUES (p_id_regla, v_base.numero_version + 1, v_base.id_version_protocolo, v_base.tipo_accion,
+            v_base.id_pa_objetivo, v_base.prioridad_base, v_base.plantilla_texto, CURRENT_DATE, 'borrador', p_id_autor)
+    RETURNING id_version_regla INTO p_id_version_regla;
+
+    -- Grupos de padres a hijos, guardando la correspondencia de ids para enlazar subgrupos y condiciones
+    CREATE TEMP TABLE IF NOT EXISTS tmp_mapa_grupo (viejo BIGINT PRIMARY KEY, nuevo BIGINT) ON COMMIT DROP;
+    TRUNCATE tmp_mapa_grupo;
+    FOR g IN
+        WITH RECURSIVE arbol AS (
+            SELECT gc.*, 0 AS nivel FROM grupo_condicion gc
+            WHERE gc.id_version_regla = v_base.id_version_regla AND gc.id_grupo_padre IS NULL
+            UNION ALL
+            SELECT h.*, a.nivel + 1 FROM grupo_condicion h JOIN arbol a ON h.id_grupo_padre = a.id_grupo
+        )
+        SELECT * FROM arbol ORDER BY nivel, orden
+    LOOP
+        INSERT INTO grupo_condicion (id_version_regla, id_grupo_padre, operador_logico, min_cumplidas, orden)
+        VALUES (p_id_version_regla, (SELECT nuevo FROM tmp_mapa_grupo WHERE viejo = g.id_grupo_padre),
+                g.operador_logico, g.min_cumplidas, g.orden)
+        RETURNING id_grupo INTO v_nuevo;
+        INSERT INTO tmp_mapa_grupo VALUES (g.id_grupo, v_nuevo);
+    END LOOP;
+
+    INSERT INTO condicion_regla (id_grupo, orden, id_variable, id_operador, valor_numerico, valor_numerico_2,
+                                 valor_codigo, id_unidad, ventana_horas)
+    SELECT m.nuevo, c.orden, c.id_variable, c.id_operador, c.valor_numerico, c.valor_numerico_2,
+           c.valor_codigo, c.id_unidad, c.ventana_horas
+    FROM condicion_regla c JOIN tmp_mapa_grupo m ON c.id_grupo = m.viejo;
+END;
+$$;
+
+-- Cambia el encabezado de una versión en borrador
+CREATE OR REPLACE PROCEDURE sp_actualizar_version_regla(
+    IN p_id_version_regla BIGINT,
+    IN p_id_version_protocolo BIGINT,
+    IN p_tipo_accion VARCHAR(10),
+    IN p_id_pa_objetivo BIGINT,
+    IN p_prioridad_base VARCHAR(8),
+    IN p_plantilla_texto TEXT,
+    IN p_vigente_desde DATE,
+    IN p_vigente_hasta DATE
+)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NULLIF(trim(p_plantilla_texto), '') IS NULL THEN
+        RAISE EXCEPTION 'Escriba el texto de la recomendación.' USING COLUMN = 'plantilla_texto';
+    END IF;
+    IF p_tipo_accion IN ('sugerir', 'evitar') AND p_id_pa_objetivo IS NULL THEN
+        RAISE EXCEPTION 'Para «%» indique el principio activo.', p_tipo_accion USING COLUMN = 'id_pa_objetivo';
+    END IF;
+    IF p_vigente_hasta IS NOT NULL AND p_vigente_hasta < p_vigente_desde THEN
+        RAISE EXCEPTION 'El fin de vigencia es anterior al inicio.' USING COLUMN = 'vigente_hasta';
+    END IF;
+    UPDATE version_regla
+    SET id_version_protocolo = p_id_version_protocolo, tipo_accion = p_tipo_accion,
+        id_pa_objetivo = CASE WHEN p_tipo_accion IN ('sugerir', 'evitar') THEN p_id_pa_objetivo END,
+        prioridad_base = p_prioridad_base, plantilla_texto = trim(p_plantilla_texto),
+        vigente_desde = p_vigente_desde, vigente_hasta = p_vigente_hasta
+    WHERE id_version_regla = p_id_version_regla;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La versión de regla % no existe.', p_id_version_regla;
+    END IF;
+END;
+$$;
+
+-- Subgrupo dentro de un grupo de una versión en borrador
+CREATE OR REPLACE PROCEDURE sp_agregar_grupo(
+    IN p_id_grupo_padre BIGINT,
+    IN p_operador_logico VARCHAR(8),
+    IN p_min_cumplidas SMALLINT,
+    OUT p_id_grupo BIGINT
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_version BIGINT;
+BEGIN
+    SELECT id_version_regla INTO v_version FROM grupo_condicion WHERE id_grupo = p_id_grupo_padre;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El grupo % no existe.', p_id_grupo_padre;
+    END IF;
+    IF p_operador_logico NOT IN ('AND', 'OR', 'AL_MENOS') THEN
+        RAISE EXCEPTION 'Operador lógico no válido: %.', p_operador_logico;
+    END IF;
+    IF p_operador_logico = 'AL_MENOS' AND COALESCE(p_min_cumplidas, 0) < 1 THEN
+        RAISE EXCEPTION 'Indique cuántos elementos deben cumplirse (al menos 1).' USING COLUMN = 'min_cumplidas';
+    END IF;
+    INSERT INTO grupo_condicion (id_version_regla, id_grupo_padre, operador_logico, min_cumplidas, orden)
+    VALUES (v_version, p_id_grupo_padre, p_operador_logico,
+            CASE WHEN p_operador_logico = 'AL_MENOS' THEN p_min_cumplidas END,
+            (SELECT COALESCE(max(orden), 0) + 1 FROM grupo_condicion WHERE id_grupo_padre = p_id_grupo_padre))
+    RETURNING id_grupo INTO p_id_grupo;
+END;
+$$;
+
+-- Cambia el operador lógico de un grupo de una versión en borrador
+CREATE OR REPLACE PROCEDURE sp_actualizar_grupo(
+    IN p_id_grupo BIGINT,
+    IN p_operador_logico VARCHAR(8),
+    IN p_min_cumplidas SMALLINT
+)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF p_operador_logico NOT IN ('AND', 'OR', 'AL_MENOS') THEN
+        RAISE EXCEPTION 'Operador lógico no válido: %.', p_operador_logico;
+    END IF;
+    IF p_operador_logico = 'AL_MENOS' AND COALESCE(p_min_cumplidas, 0) < 1 THEN
+        RAISE EXCEPTION 'Indique cuántos elementos deben cumplirse (al menos 1).' USING COLUMN = 'min_cumplidas';
+    END IF;
+    UPDATE grupo_condicion
+    SET operador_logico = p_operador_logico,
+        min_cumplidas = CASE WHEN p_operador_logico = 'AL_MENOS' THEN p_min_cumplidas END
+    WHERE id_grupo = p_id_grupo;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El grupo % no existe.', p_id_grupo;
+    END IF;
+END;
+$$;
+
+-- Condición nueva en un grupo de una versión en borrador; se rechaza si tiene problemas
+CREATE OR REPLACE PROCEDURE sp_agregar_condicion(
+    IN p_id_grupo BIGINT,
+    IN p_id_variable BIGINT,
+    IN p_id_operador BIGINT,
+    IN p_valor_numerico NUMERIC,
+    IN p_valor_numerico_2 NUMERIC,
+    IN p_valor_codigo VARCHAR(30),
+    IN p_id_unidad BIGINT,
+    IN p_ventana_horas INTEGER,
+    OUT p_id_condicion BIGINT
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_problemas TEXT[];
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM grupo_condicion WHERE id_grupo = p_id_grupo) THEN
+        RAISE EXCEPTION 'El grupo % no existe.', p_id_grupo;
+    END IF;
+    IF p_ventana_horas IS NOT NULL AND p_ventana_horas <= 0 THEN
+        RAISE EXCEPTION 'La ventana debe ser de al menos 1 hora.' USING COLUMN = 'ventana_horas';
+    END IF;
+    v_problemas := fn_problemas_condicion(p_id_variable, p_id_operador, p_valor_numerico, p_valor_numerico_2,
+                                          upper(NULLIF(trim(p_valor_codigo), '')), p_id_unidad);
+    IF cardinality(v_problemas) > 0 THEN
+        RAISE EXCEPTION '%', array_to_string(v_problemas, ' ');
+    END IF;
+    INSERT INTO condicion_regla (id_grupo, orden, id_variable, id_operador, valor_numerico, valor_numerico_2,
+                                 valor_codigo, id_unidad, ventana_horas)
+    VALUES (p_id_grupo, (SELECT COALESCE(max(orden), 0) + 1 FROM condicion_regla WHERE id_grupo = p_id_grupo),
+            p_id_variable, p_id_operador, p_valor_numerico, p_valor_numerico_2,
+            upper(NULLIF(trim(p_valor_codigo), '')), p_id_unidad, p_ventana_horas)
+    RETURNING id_condicion INTO p_id_condicion;
+END;
+$$;
+
+-- Quita una condición, o un subgrupo vacío, de una versión en borrador
+CREATE OR REPLACE PROCEDURE sp_eliminar_condicion(IN p_id_condicion BIGINT)
+LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM condicion_regla WHERE id_condicion = p_id_condicion;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La condición % no existe.', p_id_condicion;
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE PROCEDURE sp_eliminar_grupo(IN p_id_grupo BIGINT)
+LANGUAGE plpgsql AS $$
+DECLARE
+    g grupo_condicion%ROWTYPE;
+BEGIN
+    SELECT * INTO g FROM grupo_condicion WHERE id_grupo = p_id_grupo;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El grupo % no existe.', p_id_grupo;
+    END IF;
+    IF g.id_grupo_padre IS NULL THEN
+        RAISE EXCEPTION 'El grupo raíz no se elimina.';
+    END IF;
+    IF EXISTS (SELECT 1 FROM condicion_regla WHERE id_grupo = p_id_grupo)
+       OR EXISTS (SELECT 1 FROM grupo_condicion WHERE id_grupo_padre = p_id_grupo) THEN
+        RAISE EXCEPTION 'Quite primero las condiciones y subgrupos del grupo %.', p_id_grupo;
+    END IF;
+    DELETE FROM grupo_condicion WHERE id_grupo = p_id_grupo;
+END;
+$$;
+
+-- Activa una versión que pasa la validación; la versión activa anterior de la regla queda retirada
+CREATE OR REPLACE PROCEDURE sp_activar_version_regla(IN p_id_version_regla BIGINT)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v         version_regla%ROWTYPE;
+    v_errores TEXT;
+BEGIN
+    SELECT * INTO v FROM version_regla WHERE id_version_regla = p_id_version_regla FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La versión de regla % no existe.', p_id_version_regla;
+    END IF;
+    IF v.estado = 'activa' THEN
+        RAISE EXCEPTION 'La versión % ya está activa.', v.numero_version;
+    END IF;
+    SELECT string_agg(problema, ' ') INTO v_errores FROM fn_validar_version_regla(p_id_version_regla);
+    IF v_errores IS NOT NULL THEN
+        RAISE EXCEPTION 'No se puede activar la versión %: %', v.numero_version, v_errores;
+    END IF;
+
+    UPDATE version_regla SET estado = 'retirada', vigente_hasta = GREATEST(CURRENT_DATE, vigente_desde)
+    WHERE id_regla = v.id_regla AND estado = 'activa';
+    UPDATE version_regla SET estado = 'activa', vigente_hasta = NULL WHERE id_version_regla = p_id_version_regla;
+END;
+$$;
+
+-- Desactiva una versión activa: deja de evaluarse, pero se conserva con sus recomendaciones
+CREATE OR REPLACE PROCEDURE sp_desactivar_version_regla(IN p_id_version_regla BIGINT)
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE version_regla SET estado = 'retirada', vigente_hasta = GREATEST(CURRENT_DATE, vigente_desde)
+    WHERE id_version_regla = p_id_version_regla AND estado = 'activa';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La versión de regla % no existe o no está activa.', p_id_version_regla;
+    END IF;
 END;
 $$;

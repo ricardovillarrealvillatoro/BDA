@@ -116,7 +116,7 @@
       <div class="scan-label">CONTEXTO CLÍNICO DEL ENCUENTRO</div>
       <div class="scan-box">
         {% for fuente, n in resumen_contexto|dictsort %}
-          {{ badge('blue sin-punto', n ~ ' ' ~ fuente|replace('_', ' ')) }}
+          {{ badge('blue sin-punto', n ~ ' ' ~ fuente|fuente) }}
         {% else %}
           Sin datos clínicos registrados todavía.
         {% endfor %}

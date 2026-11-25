@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% from "partials/_macros.html" import badge, boton_post, PRIORIDAD %}
+{% block title %}{{ v.codigo }} · {{ v.nombre }}{% endblock %}
+{% block subtitulo %}<div class="sub">{{ v.descripcion or 'Regla clínica del copiloto' }}</div>{% endblock %}
+{% block acciones %}
+  <a class="btn sec" href="{{ url_for('reglas.lista') }}">← Reglas</a>
+  {% if not hay_borrador and puede_ver('reglas.nueva_version') %}
+    {{ boton_post(url_for('reglas.nueva_version', id_regla=v.id_regla), 'Nueva versión (copia de la última)', 'btn') }}
+  {% endif %}
+{% endblock %}
+
+{% set editable = v.estado == 'borrador' and puede_ver('reglas.agregar_condicion') %}
+
+{# Árbol de grupos (AND / OR / AL_MENOS) y condiciones, con los controles de edición si es borrador #}
+{% macro arbol(g, editable, nivel=0) %}
+<div class="grupo" style="--nivel: {{ nivel }}">
+  <div class="grupo-cabeza">
+    {{ badge('blue sin-punto', OPERADOR_LOGICO[g.operador_logico]) }}
+    {% if g.operador_logico == 'AL_MENOS' %}<b>N = {{ g.min_cumplidas }}</b>{% endif %}
+    <span class="muted small mono">grupo #{{ g.id_grupo }}{{ ' · raíz' if g.id_grupo_padre is none }}</span>
+    {% if editable %}
+    <form method="post" action="{{ url_for('reglas.editar_grupo', id_grupo=g.id_grupo) }}" class="en-linea">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="operador_logico" aria-label="Operador lógico del grupo">
+        {% for o, t in OPERADOR_LOGICO.items() %}<option value="{{ o }}" {{ 'selected' if o == g.operador_logico }}>{{ t }}</option>{% endfor %}
+      </select>
+      <input name="min_cumplidas" type="number" min="1" max="20" value="{{ g.min_cumplidas or '' }}" placeholder="N" aria-label="Mínimo que deben cumplirse" class="corto">
+      <button class="btn sec mini" type="submit">Cambiar</button>
+    </form>
+    {% if g.id_grupo_padre %}{{ boton_post(url_for('reglas.eliminar_grupo', id_grupo=g.id_grupo), 'Quitar grupo', 'btn sec mini') }}{% endif %}
+    {% endif %}
+  </div>
+  <ul class="condiciones">
+    {% for c in g.condiciones %}
+    <li>
+      <span class="badge sin-punto {{ 'teal' if c.fuente in ('laboratorio', 'signo_vital') else 'cerrado' }}">{{ c.fuente|fuente }}</span>
+      <span>{{ texto_condicion(c) }}{% if c.unidad %} <span class="muted">({{ c.unidad|unidad }})</span>{% endif %}</span>
+      <span class="muted small mono">#{{ c.id_condicion }}</span>
+      {% if editable %}{{ boton_post(url_for('reglas.eliminar_condicion', id_condicion=c.id_condicion), 'Quitar', 'btn-texto') }}{% endif %}
+    </li>
+    {% endfor %}
+    {% if not g.condiciones and not g.subgrupos %}<li class="muted small">Grupo vacío.</li>{% endif %}
+  </ul>
+  {% for h in g.subgrupos %}{{ arbol(h, editable, nivel + 1) }}{% endfor %}
+  {% if editable %}
+  <details class="agregar">
+    <summary>+ Agregar a este grupo</summary>
+    <form method="post" action="{{ url_for('reglas.agregar_condicion', id_grupo=g.id_grupo) }}" class="form-grid condicion-form" data-validar novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field full"><label>Variable clínica</label>
+        <select name="id_variable" required data-mensaje="Seleccione la variable.">
+          <option value="">Seleccione…</option>
+          {% for fuente, vars in cat.variables|groupby('fuente') %}
+          <optgroup label="{{ fuente|fuente|capitalize }}">
+            {% for x in vars %}<option value="{{ x.id_variable }}">{{ x.nombre }}{% if x.unidad %} ({{ x.unidad|unidad }}){% endif %}{% if x.tipo_valor == 'codigo' %} · por código{% endif %}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select></div>
+      <div class="field"><label>Operador</label>
+        <select name="id_operador" required data-mensaje="Seleccione el operador.">
+          {% for o in cat.operadores %}<option value="{{ o.id_operador }}">{{ o.simbolo|operador }} · {{ o.nombre }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label>Valor</label><input name="valor_numerico" inputmode="decimal" placeholder="90"></div>
+      <div class="field"><label>Valor máximo</label><input name="valor_numerico_2" inputmode="decimal" placeholder="Solo para «entre»"></div>
+      <div class="field"><label>Código CIE-10 / ATC</label><input name="valor_codigo" maxlength="30" placeholder="E11, B01AA…" data-mayusculas></div>
+      <div class="field"><label>Unidad del valor</label>
+        <select name="id_unidad"><option value="">La del dato</option>
+          {% for u in cat.unidades %}<option value="{{ u.id_unidad }}">{{ u.codigo_ucum|unidad }} · {{ u.magnitud }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label>Ventana (horas)</label><input name="ventana_horas" type="number" min="1" max="8760" placeholder="Sin límite"></div>
+      <div class="form-actions full"><button class="btn mini" type="submit">{{ icono('mas', 14) }} Agregar condición</button></div>
+    </form>
+    <form method="post" action="{{ url_for('reglas.agregar_grupo', id_grupo=g.id_grupo) }}" class="acciones-fila subgrupo-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <span class="small">Subgrupo:</span>
+      <select name="operador_logico" aria-label="Operador del subgrupo">{% for o, t in OPERADOR_LOGICO.items() %}<option value="{{ o }}">{{ t }}</option>{% endfor %}</select>
+      <input name="min_cumplidas" type="number" min="1" max="20" placeholder="N" class="corto" aria-label="Mínimo para AL_MENOS">
+      <button class="btn sec mini" type="submit">Agregar subgrupo</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="regla-layout">
+  <section class="card" id="version">
+    <div class="card-head">
+      <h2 class="card-title">Versión {{ v.numero_version }} {{ badge(v.estado if v.estado != 'activa' else 'teal', ESTADO_VERSION[v.estado]) }}</h2>
+      <span class="card-sub">Autor: {{ v.autor }} · creada el {{ v.fecha_creacion|fechahora }} · {{ v.recomendaciones }} recomendación(es)</span>
+    </div>
+
+    {% if editable %}
+    <form method="post" action="{{ url_for('reglas.editar_version', id_version=v.id_version_regla) }}" class="form-grid" data-validar novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% with f=v %}{% include "reglas/_encabezado.html" %}{% endwith %}
+      <div class="field"><label for="vigente_desde">Vigente desde</label><input id="vigente_desde" name="vigente_desde" type="date" value="{{ v.vigente_desde }}"></div>
+      <div class="field"><label for="vigente_hasta">Vigente hasta</label><input id="vigente_hasta" name="vigente_hasta" type="date" value="{{ v.vigente_hasta or '' }}"></div>
+      <div class="form-actions full"><button class="btn sec" type="submit">Guardar encabezado</button></div>
+    </form>
+    {% else %}
+    <dl class="dl">
+      <dt>Texto</dt><dd>{{ v.plantilla_texto }}</dd>
+      <dt>Acción</dt><dd>{{ TIPO_ACCION[v.tipo_accion] }}{% if v.farmaco_objetivo %}: {{ v.farmaco_objetivo }}{% endif %}</dd>
+      <dt>Prioridad base</dt><dd>{{ badge(v.prioridad_base, PRIORIDAD[v.prioridad_base]) }}</dd>
+      <dt>Protocolo</dt><dd>{{ v.protocolo }} versión {{ v.version_protocolo }}</dd>
+      <dt>Vigencia</dt><dd>{{ v.vigente_desde|fecha }}{% if v.vigente_hasta %} — {{ v.vigente_hasta|fecha }}{% else %} · sin fecha de fin{% endif %}</dd>
+    </dl>
+    <p class="small muted">Versión publicada: no se modifica. Para cambiarla cree una versión nueva.</p>
+    {% endif %}
+
+    <h3 class="mini-title">Condiciones</h3>
+    {% for g in v.raices %}{{ arbol(g, editable) }}{% endfor %}
+
+    <h3 class="mini-title">Validación (fn_validar_version_regla)</h3>
+    {% if v.problemas %}
+      <ul class="problemas">{% for p in v.problemas %}<li>{{ p }}</li>{% endfor %}</ul>
+    {% else %}
+      <p class="ok-texto">{{ icono('check', 14) }} Sin problemas: la versión se puede activar.</p>
+    {% endif %}
+
+    <div class="acciones-fila acciones-version">
+      {% if puede_ver('reglas.probar') %}<a class="btn sec" href="{{ url_for('reglas.probar', id_version=v.id_version_regla) }}">Probar con un escenario simulado</a>{% endif %}
+      {% if v.estado != 'activa' and puede_ver('reglas.activar') %}
+        {{ boton_post(url_for('reglas.activar', id_version=v.id_version_regla), 'Activar esta versión', 'btn',
+                      '¿Activar la versión ' ~ v.numero_version ~ '? El motor la evaluará desde ahora y la versión activa anterior quedará retirada.') }}
+      {% endif %}
+      {% if v.estado == 'activa' and puede_ver('reglas.desactivar') %}
+        {{ boton_post(url_for('reglas.desactivar', id_version=v.id_version_regla), 'Desactivar', 'btn peligro',
+                      '¿Desactivar la versión ' ~ v.numero_version ~ '? El motor dejará de evaluar esta regla.') }}
+      {% endif %}
+    </div>
+  </section>
+
+  <aside class="card">
+    <h2 class="card-title">Versiones</h2>
+    <ul class="versiones">
+      {% for x in versiones %}
+      <li class="{{ 'actual' if x.id_version_regla == v.id_version_regla }}">
+        <a href="{{ url_for('reglas.detalle', id_regla=v.id_regla, version=x.id_version_regla) }}">Versión {{ x.numero_version }}</a>
+        {{ badge(x.estado if x.estado != 'activa' else 'teal', ESTADO_VERSION[x.estado]) }}
+        <span class="small muted">{{ x.vigente_desde|fecha }}{% if x.vigente_hasta %} — {{ x.vigente_hasta|fecha }}{% endif %} · {{ x.recomendaciones }} rec. · {{ x.autor }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </aside>
+</div>
+{% endblock %}
