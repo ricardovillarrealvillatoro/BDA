@@ -1,6 +1,6 @@
 # Demostración del copiloto (7 pasos)
 
-Guion de la demostración que pide la retroalimentación: la **aplicación** ejecuta el motor de reglas con un dato
+Guion de la demostración: la **aplicación** ejecuta el motor de reglas con un dato
 clínico nuevo, guarda la recomendación con su evidencia y su explicación, el médico decide, y todo se verifica
 en PostgreSQL, MongoDB, los indicadores y la auditoría.
 
