@@ -122,7 +122,9 @@ SELECT
         WHEN r.valor_numerico < rr.critico_min OR r.valor_numerico > rr.critico_max THEN 'critico'
         WHEN r.valor_numerico < rr.ref_min OR r.valor_numerico > rr.ref_max THEN 'fuera_rango'
         ELSE 'normal'
-    END AS estado_resultado
+    END AS estado_resultado,
+    pr.tipo AS tipo_prueba,
+    pr.modalidad
 FROM detalle_orden d
 JOIN orden_medica o ON d.id_orden = o.id_orden
 JOIN prueba pr ON d.id_prueba = pr.id_prueba

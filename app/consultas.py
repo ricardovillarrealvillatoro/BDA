@@ -7,6 +7,7 @@ from app.explicaciones import explicaciones_de
 from app.signos import datos_grafica, obtener_signos, tipos_signo
 from app import motor
 from app.mongo import mongo, oid
+from app.estudios import LABORATORIO_FICTICIO, TIPO_GENOMICO, obtener_imagen
 
 bp = Blueprint('consultas', __name__, url_prefix='/consultas')
 
@@ -343,6 +344,7 @@ def detalle(id_encuentro):
             # Signos vitales: referencias en PostgreSQL, mediciones en MongoDB
             signos = obtener_signos(cur, id_encuentro=id_encuentro)
             tipos_signo_lista = tipos_signo(cur)
+            imagen = obtener_imagen(cur, id_encuentro=id_encuentro)
 
             cur.execute("SELECT codigo_cie10, descripcion FROM catalogo_cie10 ORDER BY codigo_cie10")
             cie10 = cur.fetchall()
@@ -359,6 +361,7 @@ def detalle(id_encuentro):
                            prescripciones=prescripciones, ordenes=ordenes, recomendaciones=recomendaciones, contexto=contexto,
                            medicamentos=medicamentos, unidades=unidades, vias=vias, pruebas=pruebas,
                            signos=signos, grafica_signos=datos_grafica(signos), tipos_signo=tipos_signo_lista,
+                           imagen=imagen, TIPO_GENOMICO=TIPO_GENOMICO, LABORATORIO_FICTICIO=LABORATORIO_FICTICIO,
                            puede_modificar=puede_modificar(enc), ESTADO_CONSULTA=ESTADO_CONSULTA,
                            TIPO_CONSULTA=TIPO_CONSULTA, ESTADO_RESULTADO=ESTADO_RESULTADO)
 

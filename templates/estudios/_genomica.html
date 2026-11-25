@@ -1,0 +1,39 @@
+{# Estudios genómicos (datos sintéticos): referencia en PostgreSQL (estudio_genomico) y variantes en MongoDB
+   (variantes_genomicas), con estructura distinta según el tipo de estudio. Variables: genomica #}
+{% from "partials/_macros.html" import badge %}
+{% if genomica.error %}<p class="flash warning">No se pudo leer MongoDB: se muestran solo las referencias de PostgreSQL.</p>{% endif %}
+<div class="estudios">
+{% for e in genomica.estudios %}
+  {% set d = e.documento %}
+  <article class="estudio">
+    <div class="estudio-cabeza">
+      <b>{{ {'farmacogenomica': 'Farmacogenómica', 'panel': 'Panel de genes', 'exoma': 'Exoma', 'genoma': 'Genoma'}[e.tipo_estudio] }}</b>
+      {{ badge('amber', 'Datos sintéticos') }}
+      {% if e.verificado %}{{ badge('teal', 'Referencia verificada') }}{% elif not genomica.error %}{{ badge('red', 'Sin documento en MongoDB') }}{% endif %}
+      <span class="small muted">{{ e.fecha_estudio|fecha }} · {{ e.laboratorio }}</span>
+    </div>
+    {% if d %}
+      {% if d.panel %}<p class="small">Panel: {{ d.panel.nombre }} ({{ d.panel.genes|join(', ') }})</p>{% endif %}
+      <div class="table-wrap"><table class="tabla compacta">
+        <thead><tr><th>Gen</th><th>Variante</th><th>Genotipo / cigosidad</th><th>Interpretación</th></tr></thead>
+        <tbody>
+        {% for x in d.diplotipos or [] %}
+          <tr><td class="mono">{{ x.gen }}</td><td class="mono">{{ x.diplotipo }}</td><td>diplotipo</td><td>{{ x.fenotipo }}</td></tr>
+        {% endfor %}
+        {% for x in d.variantes or [] %}
+          <tr><td class="mono">{{ x.gen }}</td>
+              <td class="mono small">{{ x.hgvs_c or '' }}{% if x.hgvs_p %} {{ x.hgvs_p }}{% endif %}{% if x.rsid %} {{ x.rsid }}{% endif %}</td>
+              <td>{{ x.genotipo or x.cigosidad or '—' }}</td>
+              <td class="small">{{ x.clasificacion_acmg or x.fenotipo or x.interpretacion or '—' }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% for i in d.implicaciones or [] %}<p class="small"><b>{{ i.farmaco }}:</b> {{ i.recomendacion }} <span class="muted">({{ i.referencia }})</span></p>{% endfor %}
+      {% if d.interpretacion %}<p class="small">{{ d.interpretacion }}</p>{% endif %}
+    {% endif %}
+    <p class="mono small muted">estudio_genomico #{{ e.id_estudio_genomico }} · variantes_genomicas/{{ e.mongo_variantes_id }}</p>
+  </article>
+{% else %}
+  <div class="vacio">Sin estudios genómicos.</div>
+{% endfor %}
+</div>

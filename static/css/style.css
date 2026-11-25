@@ -1158,3 +1158,20 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
   .regla-layout { grid-template-columns: 1fr; }
   .condicion-form { grid-template-columns: 1fr; }
 }
+
+/* ---------- Expediente unificado y estudios (templates/estudios/) ---------- */
+.indice-expediente { display: flex; flex-wrap: wrap; gap: 6px; }
+.indice-expediente a {
+  font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 999px;
+  background: var(--slate-100); color: var(--slate-600);
+}
+.indice-expediente a:hover { background: var(--teal-50); color: var(--teal-700); }
+
+.estudios { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 12px; }
+.estudio .mono { overflow-wrap: anywhere; }
+.estudio { border: 1px solid var(--slate-200); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; align-content: start; }
+.estudio-cabeza { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dl.compacta { grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: 12px; }
+.tabla.compacta th, .tabla.compacta td { padding: 6px 8px; font-size: 12px; }
+.valores-previos { font-size: 11px; color: var(--slate-500); }
+.form-estudio { background: var(--slate-50); border-radius: var(--radius); padding: 12px 14px; margin-top: 10px; }

@@ -1,5 +1,5 @@
 -- =====================================================================
--- MedAssist · Procedimientos almacenados (27, se invocan con CALL desde Flask)
+-- MedAssist · Procedimientos almacenados (30, se invocan con CALL desde Flask)
 -- Documentación completa (parámetros, tablas, reglas, excepciones, ejemplos y
 -- resultados obtenidos): docs/procedimientos.md
 -- =====================================================================
@@ -944,5 +944,135 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'La versión de regla % no existe o no está activa.', p_id_version_regla;
     END IF;
+END;
+$$;
+
+-- =====================================================================
+-- Estudios de imagen y genómicos. PostgreSQL guarda la referencia verificable (URI del PACS, orden,
+-- paciente y el ObjectId del documento); MongoDB guarda los metadatos o las variantes, que escribe
+-- Flask en la misma transacción.
+-- =====================================================================
+
+-- Completa la orden cuando ya no le quedan pruebas por reportar
+CREATE OR REPLACE PROCEDURE sp_actualizar_estado_orden(IN p_id_orden BIGINT)
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE orden_medica o
+    SET estado = CASE WHEN NOT EXISTS (SELECT 1 FROM detalle_orden x WHERE x.id_orden = o.id_orden
+                                       AND x.estado IN ('pendiente', 'tomada'))
+                      THEN 'completada' ELSE 'en_proceso' END
+    WHERE o.id_orden = p_id_orden AND o.estado <> 'cancelada';
+END;
+$$;
+
+-- Referencia de un estudio de imagen ordenado en una consulta abierta
+CREATE OR REPLACE PROCEDURE sp_registrar_estudio_imagen(
+    IN p_id_detalle BIGINT,
+    IN p_uri_pacs VARCHAR(300),
+    IN p_conclusion TEXT,
+    IN p_fecha_estudio TIMESTAMP,
+    IN p_mongo_metadatos_id CHAR(24),
+    OUT p_id_estudio BIGINT
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    d RECORD;
+BEGIN
+    SELECT dt.id_orden, dt.estado, pr.tipo, pr.nombre, e.estado AS estado_enc, e.fecha_inicio
+    INTO d
+    FROM detalle_orden dt
+    JOIN prueba pr ON dt.id_prueba = pr.id_prueba
+    JOIN orden_medica o ON dt.id_orden = o.id_orden
+    JOIN encuentro e ON o.id_encuentro = e.id_encuentro
+    WHERE dt.id_detalle = p_id_detalle
+    FOR UPDATE OF dt;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La prueba ordenada % no existe.', p_id_detalle;
+    END IF;
+    IF d.tipo <> 'imagen' THEN
+        RAISE EXCEPTION '«%» no es un estudio de imagen.', d.nombre;
+    END IF;
+    IF d.estado = 'cancelada' THEN
+        RAISE EXCEPTION 'El estudio «%» fue cancelado.', d.nombre;
+    END IF;
+    IF d.estado = 'reportada' OR EXISTS (SELECT 1 FROM estudio_imagen WHERE id_detalle = p_id_detalle) THEN
+        RAISE EXCEPTION 'El estudio «%» ya tiene su referencia registrada.', d.nombre USING ERRCODE = 'unique_violation';
+    END IF;
+    IF d.estado_enc <> 'abierto' THEN
+        RAISE EXCEPTION 'La consulta ya no está abierta.';
+    END IF;
+    IF p_uri_pacs IS NULL OR p_uri_pacs !~ '^(pacs|dicom|https?)://[^[:space:]]+$' THEN
+        RAISE EXCEPTION 'La referencia debe ser una URI del PACS (pacs://, dicom:// o https://).' USING COLUMN = 'uri_pacs';
+    END IF;
+    p_fecha_estudio := COALESCE(p_fecha_estudio, date_trunc('second', LOCALTIMESTAMP));
+    IF p_fecha_estudio < d.fecha_inicio OR p_fecha_estudio > LOCALTIMESTAMP + INTERVAL '5 minutes' THEN
+        RAISE EXCEPTION 'La fecha del estudio debe estar entre el inicio de la consulta y ahora.' USING COLUMN = 'fecha_estudio';
+    END IF;
+    IF p_mongo_metadatos_id IS NULL OR p_mongo_metadatos_id !~ '^[0-9a-f]{24}$' THEN
+        RAISE EXCEPTION 'Falta el ObjectId de los metadatos en MongoDB.';
+    END IF;
+
+    INSERT INTO estudio_imagen (id_detalle, uri_pacs, conclusion, mongo_metadatos_id, fecha_estudio)
+    VALUES (p_id_detalle, trim(p_uri_pacs), NULLIF(trim(p_conclusion), ''), p_mongo_metadatos_id, p_fecha_estudio)
+    RETURNING id_estudio INTO p_id_estudio;
+    UPDATE detalle_orden SET estado = 'reportada' WHERE id_detalle = p_id_detalle;
+    CALL sp_actualizar_estado_orden(d.id_orden);
+END;
+$$;
+
+-- Estudio genómico (sintético) ordenado en una consulta abierta; las variantes van a MongoDB
+CREATE OR REPLACE PROCEDURE sp_registrar_estudio_genomico(
+    IN p_id_detalle BIGINT,
+    IN p_laboratorio VARCHAR(100),
+    IN p_tipo_estudio VARCHAR(16),
+    IN p_fecha_estudio DATE,
+    IN p_mongo_variantes_id CHAR(24),
+    OUT p_id_estudio_genomico BIGINT
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    d RECORD;
+BEGIN
+    SELECT dt.id_orden, dt.estado, pr.tipo, pr.nombre, e.estado AS estado_enc, e.id_paciente
+    INTO d
+    FROM detalle_orden dt
+    JOIN prueba pr ON dt.id_prueba = pr.id_prueba
+    JOIN orden_medica o ON dt.id_orden = o.id_orden
+    JOIN encuentro e ON o.id_encuentro = e.id_encuentro
+    WHERE dt.id_detalle = p_id_detalle
+    FOR UPDATE OF dt;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La prueba ordenada % no existe.', p_id_detalle;
+    END IF;
+    IF d.tipo <> 'genomica' THEN
+        RAISE EXCEPTION '«%» no es un estudio genómico.', d.nombre;
+    END IF;
+    IF d.estado = 'cancelada' THEN
+        RAISE EXCEPTION 'El estudio «%» fue cancelado.', d.nombre;
+    END IF;
+    IF d.estado = 'reportada' OR EXISTS (SELECT 1 FROM estudio_genomico WHERE id_detalle = p_id_detalle) THEN
+        RAISE EXCEPTION 'El estudio «%» ya fue registrado.', d.nombre USING ERRCODE = 'unique_violation';
+    END IF;
+    IF d.estado_enc <> 'abierto' THEN
+        RAISE EXCEPTION 'La consulta ya no está abierta.';
+    END IF;
+    IF NULLIF(trim(p_laboratorio), '') IS NULL THEN
+        RAISE EXCEPTION 'Indique el laboratorio que procesó el estudio.' USING COLUMN = 'laboratorio';
+    END IF;
+    IF p_tipo_estudio NOT IN ('panel', 'exoma', 'genoma', 'farmacogenomica') THEN
+        RAISE EXCEPTION 'Tipo de estudio genómico no válido: %.', p_tipo_estudio USING COLUMN = 'tipo_estudio';
+    END IF;
+    IF p_fecha_estudio IS NULL OR p_fecha_estudio > CURRENT_DATE THEN
+        RAISE EXCEPTION 'La fecha del estudio no puede ser futura.' USING COLUMN = 'fecha_estudio';
+    END IF;
+    IF p_mongo_variantes_id IS NULL OR p_mongo_variantes_id !~ '^[0-9a-f]{24}$' THEN
+        RAISE EXCEPTION 'Falta el ObjectId de las variantes en MongoDB.';
+    END IF;
+
+    INSERT INTO estudio_genomico (id_paciente, id_detalle, laboratorio, tipo_estudio, fecha_estudio, mongo_variantes_id)
+    VALUES (d.id_paciente, p_id_detalle, trim(p_laboratorio), p_tipo_estudio, p_fecha_estudio, p_mongo_variantes_id)
+    RETURNING id_estudio_genomico INTO p_id_estudio_genomico;
+    UPDATE detalle_orden SET estado = 'reportada' WHERE id_detalle = p_id_detalle;
+    CALL sp_actualizar_estado_orden(d.id_orden);
 END;
 $$;

@@ -79,6 +79,8 @@ CREATE OR REPLACE TRIGGER tg_auditoria_resultado           AFTER INSERT OR UPDAT
 CREATE OR REPLACE TRIGGER tg_auditoria_recomendacion       AFTER INSERT OR UPDATE OR DELETE ON recomendacion       FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_recomendacion');
 CREATE OR REPLACE TRIGGER tg_auditoria_decision_medica     AFTER INSERT OR UPDATE OR DELETE ON decision_medica     FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_decision');
 CREATE OR REPLACE TRIGGER tg_auditoria_version_regla       AFTER INSERT OR UPDATE OR DELETE ON version_regla       FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_version_regla');
+CREATE OR REPLACE TRIGGER tg_auditoria_estudio_imagen      AFTER INSERT OR UPDATE OR DELETE ON estudio_imagen      FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_estudio');
+CREATE OR REPLACE TRIGGER tg_auditoria_estudio_genomico    AFTER INSERT OR UPDATE OR DELETE ON estudio_genomico    FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_estudio_genomico');
 
 -- =====================================================================
 -- Integridad del copiloto (motor de reglas en funciones.sql y procedimientos.sql)

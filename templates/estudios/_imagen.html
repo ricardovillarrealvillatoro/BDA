@@ -1,0 +1,28 @@
+{# Estudios de imagen: referencia en PostgreSQL (estudio_imagen) y metadatos en MongoDB (metadatos_imagen).
+   Variables: imagen (app/estudios.py:obtener_imagen) #}
+{% from "partials/_macros.html" import badge %}
+{% if imagen.error %}<p class="flash warning">No se pudo leer MongoDB: se muestran solo las referencias de PostgreSQL.</p>{% endif %}
+<div class="estudios">
+{% for e in imagen.estudios %}
+  {% set m = e.metadatos %}
+  <article class="estudio" id="imagen-{{ e.id_estudio }}">
+    <div class="estudio-cabeza">
+      <b>{{ e.prueba }}</b> {{ badge('blue sin-punto', e.modalidad) }}
+      {% if e.verificado %}{{ badge('teal', 'Referencia verificada') }}{% elif not imagen.error %}{{ badge('red', 'Sin metadatos en MongoDB') }}{% endif %}
+      <span class="small muted">{{ e.fecha_estudio|fechahora }} · consulta <a class="link" href="{{ url_for('consultas.detalle', id_encuentro=e.id_encuentro) }}">#{{ e.id_encuentro }}</a></span>
+    </div>
+    <p class="small">{{ e.conclusion or 'Sin conclusión registrada.' }}</p>
+    <dl class="dl compacta">
+      <dt>PACS</dt><dd class="mono">{{ e.uri_pacs }}</dd>
+      {% if m %}
+      <dt>Study UID</dt><dd class="mono small">{{ m.study_instance_uid }}</dd>
+      <dt>Región · equipo</dt><dd>{{ m.region }} · {{ m.equipo.nombre }}</dd>
+      <dt>Series</dt><dd>{% for s in m.series %}{{ s.descripcion }} ({{ s.imagenes }}){{ ', ' if not loop.last }}{% endfor %} · {{ m.total_imagenes }} imágenes</dd>
+      {% endif %}
+      <dt>Registros</dt><dd class="mono small">estudio_imagen #{{ e.id_estudio }} · metadatos_imagen/{{ e.mongo_metadatos_id }}</dd>
+    </dl>
+  </article>
+{% else %}
+  <div class="vacio">Sin estudios de imagen.</div>
+{% endfor %}
+</div>

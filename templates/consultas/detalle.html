@@ -127,6 +127,47 @@
     {% else %}<tr><td colspan="5"><div class="vacio">Sin órdenes médicas.</div></td></tr>{% endfor %}
     </tbody>
   </table></div>
+
+  {# Estudios de imagen y genómicos ordenados en esta consulta que esperan su registro #}
+  {% set por_registrar = ordenes|selectattr('tipo_prueba', 'in', ['imagen', 'genomica'])|selectattr('estado_detalle', 'in', ['pendiente', 'tomada'])|list %}
+  {% if editable and puede_ver('estudios.registrar_imagen') %}
+  {% for o in por_registrar %}
+  <details class="form-estudio">
+    <summary class="link">Registrar {{ o.prueba }} (orden #{{ o.id_orden }})</summary>
+    {% if o.tipo_prueba == 'imagen' %}
+    <form method="post" action="{{ url_for('estudios.registrar_imagen', id_detalle=o.id_detalle) }}" class="form-grid" data-validar novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field full"><label>Referencia en el PACS</label>
+        <input name="uri_pacs" value="pacs://medassist/estudios/{{ o.id_detalle }}" required maxlength="300" data-mensaje="Capture la URI del estudio en el PACS."></div>
+      <div class="field"><label>Fecha del estudio</label><input name="fecha" type="datetime-local"><span class="field-help">Vacío: ahora</span></div>
+      <div class="field"><label>Equipo</label><input name="equipo" maxlength="80" placeholder="Sala de rayos X 1"></div>
+      <div class="field"><label>Series (separadas por coma)</label><input name="series" maxlength="200" placeholder="PA, Lateral"></div>
+      <div class="field"><label>Número de imágenes</label><input name="imagenes" type="number" min="1" max="5000" value="2"></div>
+      <div class="field full"><label>Conclusión</label><textarea name="conclusion" maxlength="2000"></textarea></div>
+      <div class="form-actions full"><button class="btn" type="submit">Registrar estudio de imagen</button></div>
+    </form>
+    {% else %}
+    <form method="post" action="{{ url_for('estudios.registrar_genomica', id_detalle=o.id_detalle) }}" class="form-grid" data-validar novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label>Tipo de estudio</label>
+        <select name="tipo_estudio">{% for v, t in TIPO_GENOMICO.items() %}<option value="{{ v }}">{{ t }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Laboratorio</label><input name="laboratorio" value="{{ LABORATORIO_FICTICIO }}" required maxlength="100"></div>
+      <div class="field"><label>Fecha del estudio</label><input name="fecha" type="date"></div>
+      <div class="field"><label>Método</label><input name="metodo" maxlength="120" placeholder="Genotipado dirigido"></div>
+      <div class="field full"><label>Variantes (una por renglón: GEN | variante | genotipo | interpretación)</label>
+        <textarea name="variantes" required data-mensaje="Capture al menos una variante." placeholder="CYP2C9 | rs1057910 | A/C | Metabolizador intermedio&#10;VKORC1 | c.-1639G>A | G/A | Sensibilidad intermedia a warfarina"></textarea>
+        <span class="field-help">Datos sintéticos con fines académicos.</span></div>
+      <div class="field full"><label>Interpretación general</label><textarea name="interpretacion" maxlength="2000"></textarea></div>
+      <div class="form-actions full"><button class="btn" type="submit">Registrar estudio genómico</button></div>
+    </form>
+    {% endif %}
+  </details>
+  {% endfor %}
+  {% endif %}
+  {% if imagen.estudios %}
+  <h3 class="mini-title">Estudios de imagen de esta consulta</h3>
+  {% include "estudios/_imagen.html" %}
+  {% endif %}
   {% if editable and puede_ver('consultas.crear_orden') %}
   <form method="post" action="{{ url_for('consultas.crear_orden', id_encuentro=enc.id_encuentro) }}" class="stack" data-validar novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

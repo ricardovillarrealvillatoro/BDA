@@ -6,6 +6,7 @@ from flask import Blueprint, abort, render_template, request, redirect, url_for,
 from app.db import conectar, mensaje_error
 from app.auth import login_required, tiene_rol
 from app.signos import obtener_signos, datos_grafica
+from app.estudios import obtener_genomica, obtener_imagen
 
 bp = Blueprint('pacientes', __name__, url_prefix='/pacientes')
 
@@ -126,9 +127,54 @@ def detalle(id_paciente):
             # Historial de signos vitales de todas sus consultas (mediciones en MongoDB)
             signos = obtener_signos(cur, id_paciente=id_paciente)
 
+            # Laboratorio: último resultado de cada prueba y los anteriores
+            cur.execute("""
+                SELECT * FROM vw_resultados_laboratorio
+                WHERE id_paciente = %s AND id_resultado IS NOT NULL AND tipo_prueba = 'laboratorio'
+                ORDER BY prueba, fecha_resultado DESC
+            """, (id_paciente,))
+            laboratorio = {}
+            for r in cur.fetchall():
+                laboratorio.setdefault(r['prueba'], []).append(r)
+
+            # Diagnósticos de todas sus consultas
+            cur.execute("""
+                SELECT d.*, c.descripcion, e.fecha_inicio FROM diagnostico d
+                JOIN encuentro e ON d.id_encuentro = e.id_encuentro
+                JOIN catalogo_cie10 c ON d.codigo_cie10 = c.codigo_cie10
+                WHERE e.id_paciente = %s ORDER BY d.fecha DESC
+            """, (id_paciente,))
+            diagnosticos = cur.fetchall()
+
+            # Órdenes con pruebas pendientes (laboratorio, imagen o genómica)
+            cur.execute("""
+                SELECT * FROM vw_resultados_laboratorio
+                WHERE id_paciente = %s AND estado_detalle IN ('pendiente', 'tomada') ORDER BY fecha_orden DESC
+            """, (id_paciente,))
+            pendientes = cur.fetchall()
+
+            # Recomendaciones del copiloto y la decisión del médico
+            cur.execute("""
+                SELECT r.id_recomendacion, r.id_encuentro, r.fecha_hora, r.prioridad_asignada, r.texto_generado,
+                       rc.codigo AS regla, vr.numero_version, dm.tipo AS decision
+                FROM recomendacion r
+                JOIN encuentro e ON r.id_encuentro = e.id_encuentro
+                JOIN version_regla vr ON r.id_version_regla = vr.id_version_regla
+                JOIN regla_clinica rc ON vr.id_regla = rc.id_regla
+                LEFT JOIN decision_medica dm ON r.id_recomendacion = dm.id_recomendacion
+                WHERE e.id_paciente = %s ORDER BY r.fecha_hora DESC LIMIT 20
+            """, (id_paciente,))
+            recomendaciones = cur.fetchall()
+
+            # Estudios de imagen y genómicos: referencia en PostgreSQL, contenido en MongoDB
+            imagen = obtener_imagen(cur, id_paciente=id_paciente)
+            genomica = obtener_genomica(cur, id_paciente)
+
     return render_template('pacientes/detalle.html', p=paciente, consultas=consultas, alergias=alergias,
                            antecedentes=antecedentes, medicacion=medicacion,
-                           signos=signos, grafica_signos=datos_grafica(signos))
+                           signos=signos, grafica_signos=datos_grafica(signos), laboratorio=laboratorio,
+                           diagnosticos=diagnosticos, pendientes=pendientes, recomendaciones=recomendaciones,
+                           imagen=imagen, genomica=genomica)
 
 @bp.route('/nuevo', methods=['GET', 'POST'])
 @login_required

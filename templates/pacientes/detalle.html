@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/_macros.html" import badge, iniciales, boton_post, ESTADO_CONSULTA, TIPO_CONSULTA %}
+{% from "partials/_macros.html" import badge, iniciales, boton_post, ESTADO_CONSULTA, TIPO_CONSULTA, ESTADO_RESULTADO, PRIORIDAD, DECISION %}
 {% block title %}Expediente del paciente{% endblock %}
 {% block acciones %}
   {% if p.activo %}
@@ -31,9 +31,15 @@
     <dt>Correo</dt><dd>{{ p.email or '—' }}</dd>
     <dt>Dirección</dt><dd>{{ p.direccion or '—' }}</dd>
   </dl>
+  <nav class="indice-expediente" aria-label="Secciones del expediente">
+    <a href="#antecedentes">Antecedentes, alergias y medicación</a><a href="#signos">Signos vitales</a>
+    <a href="#laboratorio">Laboratorio</a><a href="#diagnosticos">Diagnósticos</a><a href="#imagen">Imagen</a>
+    <a href="#genomica">Genómica</a><a href="#ordenes">Órdenes pendientes</a><a href="#copiloto">Copiloto</a>
+    <a href="#consultas">Consultas</a>
+  </nav>
 </section>
 
-<div class="grid-3">
+<div class="grid-3" id="antecedentes">
   <section class="card">
     <h2 class="card-title">Antecedentes</h2>
     {% for a in antecedentes %}
@@ -61,7 +67,77 @@
   {% with historial=True %}{% include "signos/_panel.html" %}{% endwith %}
 </section>
 
-<section class="card">
+<div class="grid-2">
+  <section class="card" id="laboratorio">
+    <div class="card-head"><h2 class="card-title">Laboratorio</h2><span class="card-sub">Último resultado de cada prueba · vw_resultados_laboratorio</span></div>
+    <div class="table-wrap"><table class="tabla compacta">
+      <thead><tr><th>Prueba</th><th class="num">Último</th><th>Estado</th><th>Fecha</th></tr></thead>
+      <tbody>
+      {% for prueba, rs in laboratorio.items() %}
+        {% set r = rs[0] %}
+        <tr><td>{{ prueba }}{% if rs|length > 1 %}<br><span class="valores-previos">Antes: {% for x in rs[1:4] %}{{ x.valor_numerico|num if x.valor_numerico is not none else x.valor_texto }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</td>
+            <td class="num">{{ r.valor_numerico|num if r.valor_numerico is not none else r.valor_texto }} <span class="small muted">{{ r.unidad|unidad }}</span></td>
+            <td>{{ badge(r.estado_resultado, ESTADO_RESULTADO[r.estado_resultado]) }}</td>
+            <td class="small">{{ r.fecha_resultado|fecha }}</td></tr>
+      {% else %}<tr><td colspan="4"><div class="vacio">Sin resultados de laboratorio.</div></td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  <section class="card" id="diagnosticos">
+    <div class="card-head"><h2 class="card-title">Diagnósticos</h2><span class="card-sub">De todas sus consultas · CIE-10</span></div>
+    <div class="table-wrap"><table class="tabla compacta">
+      <thead><tr><th>Código</th><th>Descripción</th><th>Estado</th><th>Consulta</th></tr></thead>
+      <tbody>
+      {% for d in diagnosticos %}
+        <tr><td class="mono">{{ d.codigo_cie10 }}</td><td>{{ d.descripcion }}<br><span class="small muted">{{ d.tipo }}</span></td>
+            <td>{{ badge('cerrado' if d.estado == 'descartado' else ('teal' if d.estado == 'confirmado' else 'amber'), d.estado) }}</td>
+            <td class="small"><a class="link" href="{{ url_for('consultas.detalle', id_encuentro=d.id_encuentro) }}">#{{ d.id_encuentro }}</a> · {{ d.fecha|fecha }}</td></tr>
+      {% else %}<tr><td colspan="4"><div class="vacio">Sin diagnósticos.</div></td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+</div>
+
+<section class="card" id="imagen">
+  <div class="card-head"><h2 class="card-title">Estudios de imagen</h2><span class="card-sub">Referencia en PostgreSQL (estudio_imagen) · metadatos en MongoDB (metadatos_imagen)</span></div>
+  {% include "estudios/_imagen.html" %}
+</section>
+
+<section class="card" id="genomica">
+  <div class="card-head"><h2 class="card-title">Estudios genómicos</h2><span class="card-sub">Datos sintéticos · referencia en PostgreSQL (estudio_genomico) · variantes en MongoDB (variantes_genomicas)</span></div>
+  {% include "estudios/_genomica.html" %}
+</section>
+
+<div class="grid-2">
+  <section class="card" id="ordenes">
+    <div class="card-head"><h2 class="card-title">Órdenes pendientes</h2></div>
+    <div class="table-wrap"><table class="tabla compacta">
+      <thead><tr><th>Prueba</th><th>Tipo</th><th>Estado</th><th>Ordenada</th></tr></thead>
+      <tbody>
+      {% for o in pendientes %}
+        <tr><td>{{ o.prueba }}</td><td>{{ o.tipo_prueba }}</td><td>{{ badge('amber', o.estado_detalle) }}</td>
+            <td class="small"><a class="link" href="{{ url_for('consultas.detalle', id_encuentro=o.id_encuentro) }}#ordenes">#{{ o.id_orden }}</a> · {{ o.fecha_orden|fecha }}</td></tr>
+      {% else %}<tr><td colspan="4"><div class="vacio">Sin pruebas pendientes.</div></td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  <section class="card" id="copiloto">
+    <div class="card-head"><h2 class="card-title">Recomendaciones del copiloto</h2><span class="card-sub">Sugerencias simuladas y decisión del médico</span></div>
+    <div class="table-wrap"><table class="tabla compacta">
+      <thead><tr><th>Recomendación</th><th>Prioridad</th><th>Decisión</th></tr></thead>
+      <tbody>
+      {% for r in recomendaciones %}
+        <tr><td><a class="link" href="{{ url_for('consultas.recomendacion', id_recomendacion=r.id_recomendacion) }}">#{{ r.id_recomendacion }} {{ r.regla }} v{{ r.numero_version }}</a><br>
+              <span class="small muted">{{ r.texto_generado|truncate(80) }} · {{ r.fecha_hora|fecha }}</span></td>
+            <td>{{ badge(r.prioridad_asignada, PRIORIDAD[r.prioridad_asignada]) }}</td>
+            <td>{% if r.decision %}{{ badge(r.decision, DECISION[r.decision]) }}{% else %}{{ badge('pendiente', 'Pendiente') }}{% endif %}</td></tr>
+      {% else %}<tr><td colspan="3"><div class="vacio">El copiloto no ha generado recomendaciones.</div></td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+</div>
+
+<section class="card" id="consultas">
   <div class="card-head"><h2 class="card-title">Historial de consultas</h2><span class="card-sub">vw_historial_consultas_medico</span></div>
   <div class="table-wrap">
     <table class="tabla">
