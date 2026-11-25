@@ -35,7 +35,8 @@ def inicio():
             filtro_pend, params_pend = filtro_pacientes('vw_resultados_laboratorio.id_paciente')
             cur.execute(
                 "SELECT * FROM vw_resultados_laboratorio"
-                " WHERE estado_detalle IN ('pendiente', 'tomada') AND estado_encuentro = 'abierto'" + filtro_pend +
+                " WHERE estado_detalle IN ('pendiente', 'tomada') AND estado_encuentro = 'abierto'"
+                " AND tipo_prueba = 'laboratorio'" + filtro_pend +
                 " ORDER BY prioridad = 'urgente' DESC, fecha_orden", params_pend
             )
             pendientes = cur.fetchall()
@@ -54,10 +55,17 @@ def inicio():
 @bp.route('/<int:id_detalle>/capturar', methods=['POST'])
 @login_required
 def capturar(id_detalle):
-    valor_numerico = request.form.get('valor_numerico', '').strip() or None
+    texto_numero = request.form.get('valor_numerico', '').strip().replace(',', '.')
     valor_texto = request.form.get('valor_texto', '').strip() or None
-    if valor_numerico is None and valor_texto is None:
-        flash("Capture un valor numérico o cualitativo.", "error")
+    if not texto_numero:
+        flash("Capture el valor numérico del resultado.", "error")
+        return redirect(url_for('laboratorio.inicio'))
+    try:
+        valor_numerico = float(texto_numero)
+        if valor_numerico != valor_numerico or valor_numerico in (float('inf'), float('-inf')):
+            raise ValueError
+    except ValueError:
+        flash(f"«{texto_numero}» no es un número válido.", "error")
         return redirect(url_for('laboratorio.inicio'))
     with conectar() as conn:
         with conn.cursor() as cur:
@@ -69,11 +77,14 @@ def capturar(id_detalle):
     try:
         with conectar() as conn:
             with conn.cursor() as cur:
-                cur.execute("CALL sp_registrar_resultado_laboratorio(%s, %s::numeric, %s, %s)",
+                # El procedimiento valida (tipo, orden, duplicado, plausibilidad) y devuelve el estado del resultado
+                cur.execute("CALL sp_registrar_resultado_laboratorio(%s, %s::numeric, %s, %s, NULL, NULL)",
                             (id_detalle, valor_numerico, valor_texto, session['id_usuario']))
                 cur.execute("SELECT * FROM vw_resultados_laboratorio WHERE id_detalle = %s", (id_detalle,))
                 res = cur.fetchone()
-        flash("Resultado registrado.", "success")
+        estado_txt = ESTADO_RESULTADO.get(res['estado_resultado'], res['estado_resultado'])
+        flash(f"Resultado registrado: {res['prueba']} {float(res['valor_numerico']):g} {res['unidad'] or ''} "
+              f"({estado_txt.lower()}).", 'success' if res['estado_resultado'] == 'normal' else 'warning')
     except psycopg.Error as e:
         flash(f"Error al registrar el resultado: {mensaje_error(e)}", "error")
         return redirect(url_for('laboratorio.inicio'))

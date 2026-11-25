@@ -144,19 +144,69 @@ BEGIN
 END;
 $$;
 
--- Guarda el resultado de una prueba y la marca como reportada en la misma transacción.
+-- Guarda el resultado de una prueba de laboratorio: valida tipo de prueba, orden no cancelada, que no tenga ya
+-- resultado, valor numérico no negativo y plausible; marca la prueba como reportada, actualiza la orden y
+-- devuelve el estado del resultado (normal, fuera_rango, critico o sin_rango).
+-- La firma cambió (devuelve el estado): se borra la versión anterior antes de crearla
+DROP PROCEDURE IF EXISTS sp_registrar_resultado_laboratorio(BIGINT, NUMERIC, TEXT, BIGINT);
 CREATE OR REPLACE PROCEDURE sp_registrar_resultado_laboratorio(
     IN p_id_detalle BIGINT,
     IN p_valor_numerico NUMERIC(12,4),
     IN p_valor_texto TEXT,
-    IN p_id_validador BIGINT
+    IN p_id_validador BIGINT,
+    OUT p_id_resultado BIGINT,
+    OUT p_estado VARCHAR(12)
 )
 LANGUAGE plpgsql AS $$
+DECLARE
+    d        RECORD;
+    v_limite NUMERIC;
 BEGIN
+    -- Se bloquea el detalle: dos capturas simultáneas de la misma prueba no pueden pasar las dos
+    SELECT dt.id_orden, dt.id_prueba, dt.estado AS estado_detalle, pr.tipo, pr.nombre,
+           o.estado AS estado_orden, e.estado AS estado_encuentro
+    INTO d
+    FROM detalle_orden dt
+    JOIN prueba pr ON dt.id_prueba = pr.id_prueba
+    JOIN orden_medica o ON dt.id_orden = o.id_orden
+    JOIN encuentro e ON o.id_encuentro = e.id_encuentro
+    WHERE dt.id_detalle = p_id_detalle
+    FOR UPDATE OF dt;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La prueba ordenada % no existe.', p_id_detalle;
+    END IF;
+    IF d.tipo <> 'laboratorio' THEN
+        RAISE EXCEPTION '«%» no es una prueba de laboratorio; regístrela desde la consulta.', d.nombre;
+    END IF;
+    IF d.estado_detalle = 'cancelada' OR d.estado_orden = 'cancelada' OR d.estado_encuentro = 'cancelado' THEN
+        RAISE EXCEPTION 'La prueba «%» fue cancelada: no se le captura resultado.', d.nombre;
+    END IF;
+    IF d.estado_detalle = 'reportada' OR EXISTS (SELECT 1 FROM resultado WHERE id_detalle = p_id_detalle) THEN
+        RAISE EXCEPTION 'La prueba «%» ya tiene resultado; no se captura dos veces.', d.nombre
+            USING ERRCODE = 'unique_violation';
+    END IF;
+    IF p_valor_numerico IS NULL THEN
+        RAISE EXCEPTION 'Capture el valor numérico de «%» (el texto es solo un comentario).', d.nombre
+            USING COLUMN = 'valor_numerico';
+    END IF;
+    IF p_valor_numerico < 0 THEN
+        RAISE EXCEPTION 'El valor de «%» no puede ser negativo.', d.nombre USING COLUMN = 'valor_numerico';
+    END IF;
+    -- Más de 20 veces el límite superior del rango es un error de captura, no un resultado
+    SELECT 20 * max(GREATEST(ref_max, COALESCE(critico_max, ref_max))) INTO v_limite
+    FROM rango_referencia WHERE id_prueba = d.id_prueba;
+    IF v_limite IS NOT NULL AND p_valor_numerico > v_limite THEN
+        RAISE EXCEPTION 'El valor % de «%» no es plausible (más de 20 veces el límite superior del rango); revise la captura.',
+            trim_scale(p_valor_numerico), d.nombre USING COLUMN = 'valor_numerico';
+    END IF;
+
     INSERT INTO resultado (id_detalle, valor_numerico, valor_texto, id_validador, fecha_resultado)
-    VALUES (p_id_detalle, p_valor_numerico, p_valor_texto, p_id_validador, NOW());
+    VALUES (p_id_detalle, p_valor_numerico, NULLIF(trim(p_valor_texto), ''), p_id_validador, NOW())
+    RETURNING id_resultado INTO p_id_resultado;
 
     UPDATE detalle_orden SET estado = 'reportada' WHERE id_detalle = p_id_detalle;
+    CALL sp_actualizar_estado_orden(d.id_orden);
+    p_estado := fn_estado_resultado(p_id_resultado);
 END;
 $$;
 
