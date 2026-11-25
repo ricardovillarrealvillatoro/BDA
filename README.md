@@ -1,7 +1,10 @@
 # MedAssist · Copiloto clínico
 
-Aplicación web en Flask + PostgreSQL para el registro de pacientes, médicos y consultas,
+Aplicación web en Flask + PostgreSQL + MongoDB para el registro de pacientes, médicos y consultas,
 con el seguimiento de las recomendaciones del copiloto clínico (Equipo 06).
+
+- **Instalación desde cero**, probada sobre una base vacía, con los errores encontrados: [docs/INSTALACION.md](docs/INSTALACION.md)
+- **Demostración** de los 7 pasos con la consulta SQL que verifica cada uno: [docs/DEMO.md](docs/DEMO.md)
 
 ## Requisitos
 

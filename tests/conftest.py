@@ -14,7 +14,7 @@ import html
 import os
 import re
 
-os.environ['MONGO_DB'] = 'medassist_prueba'  # antes de importar la app
+os.environ['MONGO_DB'] = os.environ.get('MONGO_DB_ORIGEN', 'medassist') + '_prueba'  # antes de importar la app
 
 import psycopg
 import pytest
@@ -25,8 +25,8 @@ import main
 from app import mongo as app_mongo
 
 USUARIOS_CLAVE = 'MedAssist2026!'
-BASE_MONGO = 'medassist'
-BASE_MONGO_PRUEBA = 'medassist_prueba'
+BASE_MONGO = os.environ.get('MONGO_DB_ORIGEN', 'medassist')   # base de la que se copian las colecciones
+BASE_MONGO_PRUEBA = BASE_MONGO + '_prueba'
 
 
 @pytest.fixture
@@ -66,7 +66,7 @@ class _ConexionCompartida:
 @pytest.fixture
 def bd(mdb, monkeypatch):
     """Conexión a PostgreSQL de la prueba; todo se revierte al terminar."""
-    conn = psycopg.connect(host=os.environ.get('DB_HOST', 'localhost'),
+    conn = psycopg.connect(host=os.environ.get('DB_HOST', 'localhost'), port=os.environ.get('DB_PORT', '5432'),
                            user=os.environ.get('DB_USER', 'medassist_app'),
                            dbname=os.environ.get('DB_NAME', 'medassist'),
                            password=os.environ.get('DB_PASSWORD'), row_factory=dict_row)

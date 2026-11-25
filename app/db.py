@@ -10,6 +10,7 @@ def conectar():
     # Los valores por defecto coinciden con db/06_datos_prueba.sql; se pueden cambiar con variables de entorno
     conn = psycopg.connect(
             host=os.environ.get("DB_HOST", "localhost"),
+            port=os.environ.get("DB_PORT", "5432"),
             user=os.environ.get("DB_USER", "medassist_app"),
             dbname=os.environ.get("DB_NAME", "medassist"),
             password=os.environ.get("DB_PASSWORD"),
