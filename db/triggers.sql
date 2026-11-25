@@ -51,7 +51,8 @@ $$;
 CREATE OR REPLACE FUNCTION fn_auditoria_inmutable() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE EXCEPTION 'La bitácora de auditoría es de solo lectura (% no permitido).', TG_OP;
+    RAISE EXCEPTION 'La % es de solo lectura (% no permitido).',
+        CASE TG_TABLE_NAME WHEN 'bitacora_acceso' THEN 'bitácora de consultas' ELSE 'bitácora de auditoría' END, TG_OP;
 END;
 $$;
 
