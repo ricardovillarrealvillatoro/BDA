@@ -1,9 +1,11 @@
 import psycopg
-from flask import Blueprint, abort, render_template, request, redirect, url_for, flash, session
+from flask import Blueprint, abort, current_app, render_template, request, redirect, url_for, flash, session
+from pymongo.errors import PyMongoError
 from app.db import conectar, mensaje_error
 from app.auth import login_required, tiene_rol
 from app.explicaciones import explicaciones_de
 from app.signos import datos_grafica, obtener_signos, tipos_signo
+from app import motor
 
 bp = Blueprint('consultas', __name__, url_prefix='/consultas')
 
@@ -344,6 +346,23 @@ def decidir(id_recomendacion):
     if request.form.get('volver') == 'panel':
         return redirect(url_for('panel.inicio', encuentro=id_encuentro))
     return redirect(url_for('consultas.detalle', id_encuentro=id_encuentro) + f'#rec-{id_recomendacion}')
+
+@bp.route('/<int:id_encuentro>/evaluar', methods=['POST'])
+@login_required
+def evaluar(id_encuentro):
+    # Ejecuta el motor de reglas (sp_evaluar_reglas_encuentro) sobre los datos actuales de la consulta
+    try:
+        with conectar() as conn:
+            with conn.cursor() as cur:
+                if validar_modificable(cur, id_encuentro):
+                    resultado = motor.evaluar(cur, id_encuentro)
+                    flash(motor.resumen(resultado), 'warning' if resultado['generadas'] else 'success')
+    except psycopg.Error as e:
+        flash(f"No se pudieron evaluar las reglas: {mensaje_error(e)}", "error")
+    except PyMongoError as e:
+        current_app.logger.error("MongoDB no disponible al evaluar reglas: %s", e)
+        flash("No se pudieron evaluar las reglas: MongoDB no está disponible.", "error")
+    return redirect(url_for('consultas.detalle', id_encuentro=id_encuentro) + '#recomendaciones')
 
 @bp.route('/<int:id_encuentro>/cerrar', methods=['POST'])
 @login_required

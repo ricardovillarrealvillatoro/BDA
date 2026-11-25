@@ -37,6 +37,7 @@ PERMISOS = {
     "consultas.crear_orden": {"medico", "admin_clinico"},
     "consultas.prescribir": {"medico"},
     "consultas.decidir": {"medico"},
+    "consultas.evaluar": {"medico", "admin_clinico"},
 }
 
 NOMBRES_ROL = {

@@ -31,7 +31,7 @@ pip install -r requirements.txt
 2. Cargar los scripts **en este orden** (`01_schema.sql` borra todo lo anterior, así que sirve para reiniciar la base):
 
    ```bash
-   for f in 01_schema 06_datos_prueba views procedimientos triggers; do
+   for f in 01_schema 06_datos_prueba views funciones procedimientos triggers; do
      psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
    done
    ```
@@ -41,8 +41,9 @@ pip install -r requirements.txt
    | `01_schema.sql` | Tablas, restricciones e índices |
    | `06_datos_prueba.sql` | Datos sintéticos: 14 usuarios, 42 pacientes, 12 médicos, 93 consultas |
    | `views.sql` | 9 vistas (`vw_*`), documentadas en [`docs/vistas.md`](docs/vistas.md) |
-   | `procedimientos.sql` | 15 procedimientos almacenados (`sp_*`), documentados en [`docs/procedimientos.md`](docs/procedimientos.md) |
-   | `triggers.sql` | Auditoría automática de 16 tablas y bitácora inmutable |
+   | `funciones.sql` | Funciones (`fn_*`) y motor de reglas: `fn_evaluar_condicion` y `fn_evaluar_grupo` (AND, OR, AL_MENOS) |
+   | `procedimientos.sql` | 17 procedimientos almacenados (`sp_*`), entre ellos el motor `sp_evaluar_reglas_encuentro`;, documentados en [`docs/procedimientos.md`](docs/procedimientos.md) |
+   | `triggers.sql` | Auditoría automática de 16 tablas, bitácora inmutable e integridad del copiloto (sin recomendaciones pendientes duplicadas, evidencia de solo lectura) |
    | `consultas.sql` | 12 consultas JOIN y complementarias, cada una con su pregunta, resultado y aplicación (las ejecuta la página *Consultas SQL*), documentadas en [`docs/consultas.md`](docs/consultas.md) |
 
 3. Cargar los datos de MongoDB y sus referencias en PostgreSQL (desde la raíz del proyecto, con el entorno virtual activo):
@@ -81,6 +82,18 @@ La conexión se toma de variables de entorno (`app/db.py`); los valores por defe
 export DB_PASSWORD='cambie-esta-clave'   # Windows (PowerShell): $env:DB_PASSWORD = '...'
 ```
 
+## Pruebas
+
+Con la base instalada (pasos anteriores), desde la raíz del proyecto:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Las pruebas corren contra la base local sin modificarla: cada una trabaja en una transacción de PostgreSQL que
+se revierte al final y en una copia temporal de MongoDB (`medassist_prueba`) que se borra (ver `tests/conftest.py`).
+
 ## Ejecutar
 
 ```bash
@@ -112,6 +125,7 @@ app/
   mongo.py           Conexión a MongoDB, esquema de las colecciones y verificación de referencias
   signos.py          Captura de signos vitales y lectura de sus series para las gráficas
   explicaciones.py   Explicación de cada recomendación (se guarda en MongoDB)
+  motor.py           Ejecuta el motor de reglas (sp_evaluar_reglas_encuentro) y guarda evidencias en MongoDB
   panel.py           Panel principal: espacio del médico y tablero general
   pacientes.py       CRUD de pacientes
   medicos.py         CRUD de médicos y especialidades

@@ -79,3 +79,116 @@ CREATE OR REPLACE TRIGGER tg_auditoria_resultado           AFTER INSERT OR UPDAT
 CREATE OR REPLACE TRIGGER tg_auditoria_recomendacion       AFTER INSERT OR UPDATE OR DELETE ON recomendacion       FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_recomendacion');
 CREATE OR REPLACE TRIGGER tg_auditoria_decision_medica     AFTER INSERT OR UPDATE OR DELETE ON decision_medica     FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_decision');
 CREATE OR REPLACE TRIGGER tg_auditoria_version_regla       AFTER INSERT OR UPDATE OR DELETE ON version_regla       FOR EACH ROW EXECUTE FUNCTION fn_auditoria('id_version_regla');
+
+-- =====================================================================
+-- Integridad del copiloto (motor de reglas en funciones.sql y procedimientos.sql)
+-- =====================================================================
+
+-- Una sola recomendación pendiente (sin decisión) por versión de regla y consulta.
+-- El candado evita que dos evaluaciones simultáneas creen la misma recomendación.
+CREATE OR REPLACE FUNCTION fn_recomendacion_sin_duplicados() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_pendiente BIGINT;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('recomendacion'), hashtext(NEW.id_encuentro || '-' || NEW.id_version_regla));
+    SELECT r.id_recomendacion INTO v_pendiente
+    FROM recomendacion r
+    LEFT JOIN decision_medica d ON d.id_recomendacion = r.id_recomendacion
+    WHERE r.id_encuentro = NEW.id_encuentro AND r.id_version_regla = NEW.id_version_regla
+      AND d.id_decision IS NULL
+    LIMIT 1;
+    IF v_pendiente IS NOT NULL THEN
+        RAISE EXCEPTION 'Ya existe la recomendación pendiente % de esta regla en la consulta %.',
+            v_pendiente, NEW.id_encuentro USING ERRCODE = 'unique_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER tg_recomendacion_sin_duplicados
+    BEFORE INSERT ON recomendacion
+    FOR EACH ROW EXECUTE FUNCTION fn_recomendacion_sin_duplicados();
+
+-- Una recomendación conserva lo que se generó: solo puede subir su prioridad y recibir la
+-- referencia a su explicación en MongoDB. No se borra.
+CREATE OR REPLACE FUNCTION fn_recomendacion_inmutable() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'Las recomendaciones no se eliminan; se conservan en el historial.';
+    END IF;
+    IF (to_jsonb(NEW) - 'prioridad_asignada' - 'mongo_explicacion_id')
+       IS DISTINCT FROM (to_jsonb(OLD) - 'prioridad_asignada' - 'mongo_explicacion_id') THEN
+        RAISE EXCEPTION 'La recomendación % no se puede modificar: solo cambia su prioridad.', OLD.id_recomendacion;
+    END IF;
+    IF array_position(ARRAY['baja', 'media', 'alta', 'critica'], NEW.prioridad_asignada::TEXT)
+       < array_position(ARRAY['baja', 'media', 'alta', 'critica'], OLD.prioridad_asignada::TEXT) THEN
+        RAISE EXCEPTION 'La prioridad de la recomendación % no puede bajar.', OLD.id_recomendacion;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER tg_recomendacion_inmutable
+    BEFORE UPDATE OR DELETE ON recomendacion
+    FOR EACH ROW EXECUTE FUNCTION fn_recomendacion_inmutable();
+
+-- La evidencia es el registro de qué datos usó el copiloto: no se modifica ni se borra
+CREATE OR REPLACE FUNCTION fn_evidencia_inmutable() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'La evidencia de las recomendaciones es de solo lectura (% no permitido).', TG_OP;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER tg_evidencia_inmutable
+    BEFORE UPDATE OR DELETE ON evidencia
+    FOR EACH ROW EXECUTE FUNCTION fn_evidencia_inmutable();
+
+-- La evidencia pertenece a la versión de regla de su recomendación y a datos del mismo paciente
+CREATE OR REPLACE FUNCTION fn_evidencia_valida() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_version_rec   BIGINT;
+    v_version_cond  BIGINT;
+    v_paciente      BIGINT;
+    v_paciente_dato BIGINT;
+BEGIN
+    SELECT r.id_version_regla, e.id_paciente INTO v_version_rec, v_paciente
+    FROM recomendacion r JOIN encuentro e ON r.id_encuentro = e.id_encuentro
+    WHERE r.id_recomendacion = NEW.id_recomendacion;
+
+    SELECT g.id_version_regla INTO v_version_cond
+    FROM condicion_regla c JOIN grupo_condicion g ON c.id_grupo = g.id_grupo
+    WHERE c.id_condicion = NEW.id_condicion;
+
+    IF v_version_rec IS DISTINCT FROM v_version_cond THEN
+        RAISE EXCEPTION 'La condición % no pertenece a la versión de regla de la recomendación %.',
+            NEW.id_condicion, NEW.id_recomendacion;
+    END IF;
+
+    v_paciente_dato := COALESCE(
+        (SELECT e.id_paciente FROM resultado r JOIN detalle_orden d ON r.id_detalle = d.id_detalle
+           JOIN orden_medica o ON d.id_orden = o.id_orden JOIN encuentro e ON o.id_encuentro = e.id_encuentro
+         WHERE r.id_resultado = NEW.id_resultado),
+        (SELECT e.id_paciente FROM diagnostico d JOIN encuentro e ON d.id_encuentro = e.id_encuentro
+         WHERE d.id_diagnostico = NEW.id_diagnostico),
+        (SELECT a.id_paciente FROM antecedente a WHERE a.id_antecedente = NEW.id_antecedente),
+        (SELECT a.id_paciente FROM alergia a WHERE a.id_alergia = NEW.id_alergia),
+        (SELECT e.id_paciente FROM prescripcion p JOIN encuentro e ON p.id_encuentro = e.id_encuentro
+         WHERE p.id_prescripcion = NEW.id_prescripcion),
+        (SELECT e.id_paciente FROM serie_signos_ref s JOIN encuentro e ON s.id_encuentro = e.id_encuentro
+         WHERE s.id_serie = NEW.id_serie),
+        (SELECT g.id_paciente FROM estudio_genomico g WHERE g.id_estudio_genomico = NEW.id_estudio_genomico));
+
+    IF v_paciente_dato IS NOT NULL AND v_paciente_dato <> v_paciente THEN
+        RAISE EXCEPTION 'La evidencia apunta a un dato de otro paciente.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER tg_evidencia_valida
+    BEFORE INSERT ON evidencia
+    FOR EACH ROW EXECUTE FUNCTION fn_evidencia_valida();

@@ -74,8 +74,15 @@ def construir_explicacion(cur, id_recomendacion, origen):
     """, (rec['id_version_regla'],))
     condiciones = cur.fetchall()
 
+    # Estado del dato usado (normal, fuera de rango, crítico) con las mismas funciones que usa el motor
     cur.execute("""
-        SELECT ev.*, u.codigo_ucum AS unidad FROM evidencia ev LEFT JOIN unidad u ON ev.id_unidad = u.id_unidad
+        SELECT ev.*, u.codigo_ucum AS unidad,
+               CASE WHEN ev.id_resultado IS NOT NULL THEN fn_estado_resultado(ev.id_resultado)
+                    WHEN ev.id_serie IS NOT NULL THEN fn_estado_signo(s.id_tipo_signo, ev.valor_observado::NUMERIC)
+               END AS estado_dato
+        FROM evidencia ev
+        LEFT JOIN unidad u ON ev.id_unidad = u.id_unidad
+        LEFT JOIN serie_signos_ref s ON ev.id_serie = s.id_serie
         WHERE ev.id_recomendacion = %s
     """, (id_recomendacion,))
     evidencia = {ev['id_condicion']: ev for ev in cur.fetchall()}
@@ -96,6 +103,7 @@ def construir_explicacion(cur, id_recomendacion, origen):
             'ventana_horas': c['ventana_horas'],
             'valor_observado': ev['valor_observado'] if ev else None, 'unidad': ev['unidad'] if ev else None,
             'fecha_dato': ev['fecha_dato'] if ev else None, 'cumplida': bool(ev and ev['cumplida']),
+            'estado_dato': ev['estado_dato'] if ev else None,
             'id_evidencia': ev['id_evidencia'] if ev else None, 'origen_dato': origen_dato,
             'mongo_doc_id': ev['mongo_doc_id'] if ev else None,
         })
@@ -135,7 +143,8 @@ def construir_explicacion(cur, id_recomendacion, origen):
             regla = f"{c['variable_nombre']} {OPERADORES.get(c['operador'], c['operador'])} {c['umbral']}".strip()
             ventana = f", últimas {c['ventana_horas']} h" if c['ventana_horas'] else ''
             fecha = f", {c['fecha_dato']:%d/%m/%Y %H:%M}" if c['fecha_dato'] else ''
-            pasos.append(f"{'  ' * nivel}{marca} {regla}: {dato} ({c['fuente']}{fecha}{ventana}).")
+            critico = ' — valor CRÍTICO' if c['estado_dato'] == 'critico' else ''
+            pasos.append(f"{'  ' * nivel}{marca} {regla}: {dato}{critico} ({c['fuente']}{fecha}{ventana}).")
         for s in nodo['subgrupos']:
             describir(s, nivel + 1)
         requisito = {'AND': 'todas', 'OR': 'al menos una'}.get(nodo['operador'], f"al menos {nodo['min_cumplidas']}")
@@ -144,8 +153,15 @@ def construir_explicacion(cur, id_recomendacion, origen):
 
     for nodo in logica:
         describir(nodo, 0)
+
+    # Motivo de la prioridad: el motor sube un nivel si algún dato que cumplió está en rango crítico
+    criticos = [c['variable_nombre'] for conds in por_grupo.values() for c in conds
+                if c['cumplida'] and c['estado_dato'] == 'critico']
     if rec['prioridad_asignada'] == rec['prioridad_base']:
         motivo = 'prioridad base de la regla'
+    elif criticos:
+        motivo = (f"elevada desde la prioridad base «{rec['prioridad_base']}» porque "
+                  f"{', '.join(criticos)} está en rango crítico")
     else:
         motivo = f"ajustada desde la prioridad base «{rec['prioridad_base']}»"
     pasos.append(f"Prioridad asignada: {rec['prioridad_asignada']} ({motivo}).")
@@ -182,6 +198,13 @@ def guardar_explicacion(cur, id_recomendacion, origen='motor', _id=None):
     doc = construir_explicacion(cur, id_recomendacion, origen)
     doc['_id'] = _id or ObjectId()
     doc['guardado_en'] = datetime.now()
+    # Si se rehace (p. ej. subió la prioridad), la versión anterior se conserva en 'historial'
+    anterior = mongo().explicaciones.find_one({'_id': doc['_id']}) if _id else None
+    if anterior:
+        doc['origen'] = anterior['origen']
+        doc['historial'] = anterior.get('historial', []) + [{
+            'guardado_en': anterior.get('guardado_en'), 'prioridad': anterior['prioridad'],
+            'razonamiento': anterior['razonamiento']}]
     mongo().explicaciones.replace_one({'_id': doc['_id']}, doc, upsert=True)
     cur.execute("UPDATE recomendacion SET mongo_explicacion_id = %s WHERE id_recomendacion = %s",
                 (str(doc['_id']), id_recomendacion))

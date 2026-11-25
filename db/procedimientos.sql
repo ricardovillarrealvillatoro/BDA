@@ -1,5 +1,5 @@
 -- =====================================================================
--- MedAssist · Procedimientos almacenados (16, se invocan con CALL desde Flask)
+-- MedAssist · Procedimientos almacenados (17, se invocan con CALL desde Flask)
 -- Documentación completa (parámetros, tablas, reglas, excepciones, ejemplos y
 -- resultados obtenidos): docs/procedimientos.md
 -- =====================================================================
@@ -479,5 +479,126 @@ BEGIN
                            'estado', p_estado_valor, 'dispositivo', NULLIF(trim(p_dispositivo), '')),
         NULLIF(current_setting('app.ip', TRUE), '')::INET
     );
+END;
+$$;
+
+-- Motor de reglas del copiloto: evalúa las versiones de regla activas y vigentes sobre una consulta
+-- abierta (o solo p_id_version_regla, aunque esté en borrador, para probarla) y guarda cada
+-- recomendación con la evidencia de TODAS sus condiciones (cumplidas o no).
+--   * Prioridad: la base de la versión; sube un nivel si algún dato que cumplió es crítico.
+--   * Pendiente de la misma versión en la consulta: no se duplica; solo puede subir su prioridad.
+--   * Ya decidida: solo se genera otra si hay datos posteriores a la última decisión.
+-- p_signos: mediciones de signos vitales de la consulta leídas de MongoDB por Flask,
+--   [{"id_serie": 1, "mongo_serie_id": "...", "id_tipo_signo": 1, "t": "2026-10-17T14:05:00", "v": 96}, ...]
+-- Devuelve los ids de las recomendaciones generadas y de las pendientes cuya prioridad subió.
+-- La evidencia de signos vitales lleva mongo_doc_id: Flask crea ese documento en la colección evidencias.
+CREATE OR REPLACE PROCEDURE sp_evaluar_reglas_encuentro(
+    IN p_id_encuentro BIGINT,
+    IN p_signos JSONB DEFAULT '[]',
+    IN p_id_version_regla BIGINT DEFAULT NULL,
+    INOUT p_generadas BIGINT[] DEFAULT NULL,
+    INOUT p_actualizadas BIGINT[] DEFAULT NULL
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_estado  VARCHAR(10);
+    vr        RECORD;
+    v_raiz    BIGINT;
+    v_prio    VARCHAR(8);
+    v_pend    RECORD;
+    v_ult_dec TIMESTAMP;
+    v_id_rec  BIGINT;
+BEGIN
+    p_generadas := '{}';
+    p_actualizadas := '{}';
+    SELECT estado INTO v_estado FROM encuentro WHERE id_encuentro = p_id_encuentro;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La consulta % no existe.', p_id_encuentro;
+    ELSIF v_estado <> 'abierto' THEN
+        RAISE EXCEPTION 'Solo se evalúan reglas en consultas abiertas (la consulta % está %).', p_id_encuentro,
+            CASE v_estado WHEN 'cerrado' THEN 'cerrada' WHEN 'cancelado' THEN 'cancelada' ELSE v_estado END;
+    END IF;
+
+    -- Tablas de trabajo de esta transacción (se borran solas al terminarla)
+    IF to_regclass('pg_temp.tmp_signos') IS NULL THEN
+        CREATE TEMP TABLE tmp_signos (
+            id_serie BIGINT, mongo_serie_id CHAR(24), id_tipo_signo BIGINT, t TIMESTAMP, v NUMERIC
+        ) ON COMMIT DROP;
+    END IF;
+    IF to_regclass('pg_temp.tmp_evidencia') IS NULL THEN
+        CREATE TEMP TABLE tmp_evidencia (
+            id_condicion BIGINT, cumplida BOOLEAN, valor_observado TEXT, id_unidad BIGINT, fecha_dato TIMESTAMP,
+            critico BOOLEAN, id_resultado BIGINT, id_diagnostico BIGINT, id_antecedente BIGINT, id_alergia BIGINT,
+            id_prescripcion BIGINT, id_serie BIGINT
+        ) ON COMMIT DROP;
+    END IF;
+    TRUNCATE tmp_signos;
+
+    -- Solo se aceptan mediciones de series que pertenecen a esta consulta y con su mismo ObjectId
+    INSERT INTO tmp_signos (id_serie, mongo_serie_id, id_tipo_signo, t, v)
+    SELECT s.id_serie, s.mongo_serie_id, s.id_tipo_signo, (m ->> 't')::TIMESTAMP, (m ->> 'v')::NUMERIC
+    FROM jsonb_array_elements(COALESCE(p_signos, '[]')) m
+    JOIN serie_signos_ref s ON s.id_serie = (m ->> 'id_serie')::BIGINT
+                           AND s.mongo_serie_id = m ->> 'mongo_serie_id'
+                           AND s.id_encuentro = p_id_encuentro;
+
+    FOR vr IN
+        SELECT v.id_version_regla, v.prioridad_base, v.plantilla_texto
+        FROM version_regla v
+        WHERE (p_id_version_regla IS NULL AND v.estado = 'activa'
+               AND v.vigente_desde <= CURRENT_DATE AND (v.vigente_hasta IS NULL OR v.vigente_hasta >= CURRENT_DATE))
+           OR v.id_version_regla = p_id_version_regla
+        ORDER BY v.id_version_regla
+    LOOP
+        TRUNCATE tmp_evidencia;
+        SELECT id_grupo INTO v_raiz FROM grupo_condicion
+        WHERE id_version_regla = vr.id_version_regla AND id_grupo_padre IS NULL
+        ORDER BY orden LIMIT 1;
+        CONTINUE WHEN v_raiz IS NULL;
+        CONTINUE WHEN NOT fn_evaluar_grupo(p_id_encuentro, v_raiz);
+
+        v_prio := vr.prioridad_base;
+        IF EXISTS (SELECT 1 FROM tmp_evidencia WHERE critico AND cumplida) THEN
+            v_prio := fn_subir_prioridad(v_prio);
+        END IF;
+
+        -- ¿Ya hay una pendiente de esta versión en la consulta?
+        SELECT r.id_recomendacion, r.prioridad_asignada INTO v_pend
+        FROM recomendacion r
+        LEFT JOIN decision_medica d ON d.id_recomendacion = r.id_recomendacion
+        WHERE r.id_encuentro = p_id_encuentro AND r.id_version_regla = vr.id_version_regla
+          AND d.id_decision IS NULL
+        LIMIT 1;
+        IF v_pend.id_recomendacion IS NOT NULL THEN
+            IF fn_rank_prioridad(v_prio) > fn_rank_prioridad(v_pend.prioridad_asignada) THEN
+                UPDATE recomendacion SET prioridad_asignada = v_prio WHERE id_recomendacion = v_pend.id_recomendacion;
+                p_actualizadas := p_actualizadas || v_pend.id_recomendacion;
+            END IF;
+            CONTINUE;
+        END IF;
+
+        -- Ya decidida: se repite solo si algún dato que cumplió es posterior a la última decisión
+        SELECT max(d.fecha_hora) INTO v_ult_dec
+        FROM recomendacion r JOIN decision_medica d ON d.id_recomendacion = r.id_recomendacion
+        WHERE r.id_encuentro = p_id_encuentro AND r.id_version_regla = vr.id_version_regla;
+        IF v_ult_dec IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM tmp_evidencia WHERE cumplida AND fecha_dato > v_ult_dec) THEN
+            CONTINUE;
+        END IF;
+
+        INSERT INTO recomendacion (id_encuentro, id_version_regla, prioridad_asignada, texto_generado)
+        VALUES (p_id_encuentro, vr.id_version_regla, v_prio, vr.plantilla_texto)
+        RETURNING id_recomendacion INTO v_id_rec;
+
+        INSERT INTO evidencia (id_recomendacion, id_condicion, cumplida, valor_observado, id_unidad, fecha_dato,
+                               id_resultado, id_diagnostico, id_antecedente, id_alergia, id_prescripcion, id_serie,
+                               mongo_doc_id)
+        SELECT v_id_rec, id_condicion, cumplida, left(valor_observado, 100), id_unidad, fecha_dato,
+               id_resultado, id_diagnostico, id_antecedente, id_alergia, id_prescripcion, id_serie,
+               CASE WHEN id_serie IS NOT NULL THEN fn_nuevo_object_id() END
+        FROM tmp_evidencia;
+
+        p_generadas := p_generadas || v_id_rec;
+    END LOOP;
 END;
 $$;
