@@ -95,7 +95,6 @@ export DB_PASSWORD='cambie-esta-clave'   # Windows (PowerShell): $env:DB_PASSWOR
 Con la base instalada (pasos anteriores), desde la raíz del proyecto:
 
 ```bash
-pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 

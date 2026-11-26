@@ -31,8 +31,7 @@ comandos son los del README; el único cambio fue `PGPORT=5499` / `DB_PORT=5499`
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt          # Flask, psycopg 3 y pymongo
-pip install -r requirements-dev.txt      # además pytest, para las pruebas
+pip install -r requirements.txt          # Flask, psycopg 3, pymongo y pytest
 ```
 
 ## 3. PostgreSQL
