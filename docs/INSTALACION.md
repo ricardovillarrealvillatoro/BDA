@@ -1,7 +1,7 @@
 # Instalación desde cero
 
-Procedimiento **ejecutado completo sobre una base vacía** el 25/11/2026 y de nuevo el 26/11/2026 (con `07_multimodal.sql` y `08_chatbot.sql`), con la salida y los errores que se
-encontraron. Al final de la instalación se ejecutaron las 134 pruebas automatizadas, la demostración de
+Procedimiento **ejecutado completo sobre una base vacía** el 25/11/2026 y de nuevo el 26/11/2026 (con `07_multimodal.sql`, `08_chatbot.sql` y `09_notas_soap.sql`, y un entorno de Python nuevo con `requirements.txt`), con la salida y los errores que se
+encontraron. Al final de la instalación se ejecutaron las 152 pruebas automatizadas, la demostración de
 [DEMO.md](DEMO.md) y la de auditoría contra esa base nueva; todo pasó.
 
 | Componente | Versión con la que se probó |
@@ -112,7 +112,7 @@ entre las dos bases en cualquier momento.
 ## 5. Verificación
 
 ```bash
-python -m pytest -q             # 134 passed: no modifica la base (ROLLBACK + copia temporal de MongoDB)
+python -m pytest -q             # 152 passed: no modifica la base (ROLLBACK + copia temporal de MongoDB)
 python -m db.demo_auditoria     # 5 intentos de modificar las bitácoras, los 5 rechazados
 python main.py                  # http://127.0.0.1:5000 · helen.rostova / MedAssist2026!
 ```
