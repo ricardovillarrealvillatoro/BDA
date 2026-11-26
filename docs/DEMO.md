@@ -7,10 +7,13 @@ en PostgreSQL, MongoDB, los indicadores y la auditoría.
 > Todos los datos son ficticios. La recomendación es **simulada** (reglas configurables, sin modelo de IA) y la
 > decisión clínica final la toma siempre el médico: la app no aplica ninguna sugerencia por su cuenta.
 
-**Preparación.** Base instalada según [INSTALACION.md](INSTALACION.md), app corriendo (`python main.py`) y una
-terminal con `psql` abierta en la base:
+**Preparación.** Deje la base limpia (reinstala PostgreSQL y MongoDB con los datos de prueba; **borra** lo que
+haya), levante la app y abra una terminal con `psql`. Repita `preparar_demo.sh` después de cada ensayo: la
+demostración deja recomendaciones, decisiones y registros de auditoría que no se pueden borrar.
 
 ```bash
+db/preparar_demo.sh                  # pide confirmación; --si para no preguntar
+python main.py                       # http://127.0.0.1:5000
 psql -h localhost -U medassist_app -d medassist
 ```
 
@@ -120,8 +123,9 @@ UNIQUE y el trigger `tg_decision_inmutable`. Solo el médico tratante decide.
 ## 6. Verificar en PostgreSQL: recomendacion, evidencia y decision_medica
 
 ```sql
--- Guarda en :rec el id de la recomendación más reciente de la consulta 85
-SELECT max(id_recomendacion) AS rec FROM recomendacion WHERE id_encuentro = 85 \gset
+-- Guarda en :rec el id de la recomendación RC-03 más reciente de la consulta 85
+SELECT max(r.id_recomendacion) AS rec FROM recomendacion r JOIN version_regla vr USING (id_version_regla)
+JOIN regla_clinica rc USING (id_regla) WHERE r.id_encuentro = 85 AND rc.codigo = 'RC-03' \gset
 
 -- recomendacion: regla, versión, prioridad, fecha, explicación (MongoDB) y estado
 SELECT r.id_recomendacion, rc.codigo, vr.numero_version, vr.prioridad_base, r.prioridad_asignada,
@@ -133,7 +137,7 @@ WHERE r.id_recomendacion = :rec;
 -- evidencia: los datos evaluados (todas las condiciones), con la serie y el documento de MongoDB
 SELECT ev.id_evidencia, vc.codigo AS variable, o.simbolo, cr.valor_numerico AS umbral, ev.valor_observado,
        ev.cumplida, ev.fecha_dato, ev.id_serie, ev.mongo_doc_id,
-       fn_estado_signo(vc.id_tipo_signo, ev.valor_observado::NUMERIC) AS estado_dato
+       CASE WHEN ev.id_serie IS NOT NULL THEN fn_estado_signo(vc.id_tipo_signo, ev.valor_observado::NUMERIC) END AS estado_dato
 FROM evidencia ev JOIN condicion_regla cr USING (id_condicion) JOIN variable_clinica vc USING (id_variable)
 JOIN operador o USING (id_operador)
 WHERE ev.id_recomendacion = :rec;

@@ -18,6 +18,16 @@ def capturar_hemoglobina(nav, bd, id_encuentro, valor):
     return nav.post(f'/lab/{d}/capturar', valor_numerico=valor)
 
 
+@pytest.fixture
+def consulta_paciente_21(bd):
+    """Consulta abierta nueva de admin para el paciente 21 (warfarina + CYP2C9 *2/*3, VKORC1 G/A).
+    Se cierra la 92 dentro de la transacción de la prueba, así no importa lo que un ensayo haya dejado en ella."""
+    bd.execute("UPDATE encuentro SET estado = 'cerrado', fecha_fin = now() WHERE id_encuentro = 92")
+    return bd.execute("""INSERT INTO encuentro (id_paciente, id_medico, tipo, motivo, fecha_inicio)
+                         VALUES (21, 1, 'consulta', 'Control de anticoagulación (prueba)', LOCALTIMESTAMP - INTERVAL '1 hour')
+                         RETURNING id_encuentro""").fetchone()['id_encuentro']
+
+
 def version_activa(bd, codigo):
     return bd.execute("""SELECT vr.id_version_regla FROM version_regla vr JOIN regla_clinica rc USING (id_regla)
                          WHERE rc.codigo = %s AND vr.estado = 'activa'""", (codigo,)).fetchone()['id_version_regla']
@@ -27,12 +37,12 @@ def version_activa(bd, codigo):
 # Genómica: RC-31 = warfarina (PostgreSQL) + variante de riesgo CYP2C9/VKORC1 (MongoDB) + hemoglobina < 12
 # Consulta 92: paciente 21 con warfarina y farmacogenómica CYP2C9 *2/*3, VKORC1 G/A (sensibilidad alta)
 # ---------------------------------------------------------------------------------------------
-def test_una_recomendacion_con_medicamento_genomica_y_laboratorio(nav, bd, mdb):
-    nav.login('admin')                       # médico tratante de la consulta 92
+def test_una_recomendacion_con_medicamento_genomica_y_laboratorio(nav, bd, mdb, consulta_paciente_21):
+    nav.login('admin')                       # médico tratante
     inicio = tope(bd)
-    r = capturar_hemoglobina(nav, bd, 92, '10.5')
+    r = capturar_hemoglobina(nav, bd, consulta_paciente_21, '10.5')
     [rec] = nuevas(bd, inicio, 'RC-31')
-    assert rec['id_encuentro'] == 92 and rec['prioridad_asignada'] == 'alta'
+    assert rec['id_encuentro'] == consulta_paciente_21 and rec['prioridad_asignada'] == 'alta'
     assert 'Resultado de la evaluación' in r.get_data(as_text=True)
 
     ev = {(e['variable'], e['valor_observado'][:6] if e['valor_observado'] else None): e
@@ -59,11 +69,13 @@ def test_una_recomendacion_con_medicamento_genomica_y_laboratorio(nav, bd, mdb):
     assert 'estudio_genomico #' in pagina and 'CYP2C9 *2/*3 (riesgo)' in pagina
 
 
-def test_sin_hemoglobina_baja_no_se_dispara(nav, bd):
+def test_sin_hemoglobina_baja_no_se_dispara(nav, bd, consulta_paciente_21):
+    # La regla usa la última hemoglobina del paciente en 72 h: si es normal no se dispara, aunque antes
+    # hubiera una baja (por ejemplo, la que deja un ensayo de la demostración)
     nav.login('admin')
     inicio = tope(bd)
-    nav.post('/consultas/92/evaluar')                 # la hemoglobina del paciente es antigua (fuera de 72 h)
-    capturar_hemoglobina(nav, bd, 92, '13.8')         # reciente pero normal
+    capturar_hemoglobina(nav, bd, consulta_paciente_21, '13.8')
+    nav.post(f'/consultas/{consulta_paciente_21}/evaluar')
     assert nuevas(bd, inicio, 'RC-31') == []
 
 
@@ -73,7 +85,7 @@ def test_la_base_solo_acepta_marcadores_del_paciente(bd):
     falso = [{'id_estudio_genomico': g['id_estudio_genomico'], 'mongo_variantes_id': g['mongo_variantes_id'],
               'gen': 'CYP2C9', 'marcador': '*3/*3', 'relevancia': 'riesgo'}]
     with bd.cursor() as cur:
-        cur.execute("CALL sp_evaluar_reglas_encuentro(92, '[]', %s, '[]', %s, NULL, NULL)",
+        cur.execute("CALL sp_evaluar_reglas_encuentro(92, '[]', %s, '[]', %s, NULL, NULL)",  # 92 sigue abierta aquí
                     (Jsonb(falso), version_activa(bd, 'RC-31')))
         cur.execute("SELECT count(*) AS n FROM tmp_variantes")
         assert cur.fetchone()['n'] == 0
