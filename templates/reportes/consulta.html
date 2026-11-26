@@ -22,6 +22,15 @@
     <dt>Motivo</dt><dd>{{ enc.motivo }}</dd>
   </dl>
 
+  <h3 class="informe-sec">Nota clínica SOAP</h3>
+  {% if nota %}
+    <p class="small muted">Versión {{ nota.version }} ·
+      {% if nota.estado == 'firmada' %}firmada el {{ nota.fecha_firma|fechahora }}{% else %}borrador sin firmar ({{ nota.fecha_hora|fechahora }}){% endif %}</p>
+    <dl class="dl">
+      {% for campo, letra, nombre in SECCIONES %}<dt>{{ letra }} · {{ nombre }}</dt><dd class="nota-texto">{{ nota[campo] }}</dd>{% endfor %}
+    </dl>
+  {% else %}<p class="muted">La consulta no tiene nota SOAP.</p>{% endif %}
+
   <h3 class="informe-sec">Diagnósticos</h3>
   {% if diagnosticos %}
   <table class="tabla"><thead><tr><th>CIE-10</th><th>Descripción</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "partials/_macros.html" import badge, boton_post, ESTADO_CONSULTA %}
+{% block title %}Nota SOAP · consulta #{{ enc.id_encuentro }}{% endblock %}
+{% block subtitulo %}<div class="sub">{{ enc.paciente }} · {{ enc.medico }} · {{ enc.fecha_inicio|fechahora }} · transcripción clasificada por palabras clave, sin IA</div>{% endblock %}
+{% block acciones %}
+  <a class="btn sec" href="{{ url_for('consultas.detalle', id_encuentro=enc.id_encuentro) }}">← Volver a la consulta</a>
+  {% if actual %}
+    {% if puede_ver('notas.pdf') %}<a class="btn sec" href="{{ url_for('notas.pdf', id_encuentro=enc.id_encuentro, version=actual.version) }}">{{ icono('informes', 16) }} Descargar PDF</a>{% endif %}
+    <button class="btn sec" type="button" data-imprimir>{{ icono('imprimir', 16) }} Imprimir</button>
+  {% endif %}
+{% endblock %}
+{% block content %}
+{% if firmada %}
+  <p class="flash success">Nota firmada por {{ firmada.autor if firmada.id_usuario == enc.id_medico else enc.medico }} el {{ firmada.fecha_firma|fechahora }} (versión {{ firmada.version }}). Es definitiva: ya no admite cambios.</p>
+{% elif not editable %}
+  <p class="flash warning">{% if enc.estado == 'cancelado' %}La consulta está cancelada; no lleva nota clínica.{% else %}Solo el médico tratante o un administrador clínico escriben la nota.{% endif %}</p>
+{% endif %}
+
+<div class="grid-2 nota-grid">
+  <section class="card no-print">
+    <div class="card-head"><h2 class="card-title">1. Transcripción de la consulta</h2><span class="card-sub">{{ 'última guardada' if actual and actual.transcripcion else 'texto de la conversación' }}</span></div>
+    {% if editable %}
+    <form method="post" action="{{ url_for('notas.generar', id_encuentro=enc.id_encuentro) }}" class="form-grid" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field full">
+        <label for="transcripcion">Escriba o pegue lo que se habló. Opcional: indique quién habla al inicio de la línea («Paciente:», «Médico:»).</label>
+        <textarea id="transcripcion" name="transcripcion" rows="12" data-ejemplo="{{ EJEMPLO }}">{{ actual.transcripcion if actual and actual.transcripcion else '' }}</textarea>
+        <span class="field-help">Cada frase se asigna a S, O, A o P comparándola con las palabras clave de <span class="mono">soap_palabra_clave</span>; las preguntas se omiten. La nota se completa con los datos registrados en la consulta.</span>
+      </div>
+      <div class="form-actions full">
+        <button class="btn sec" type="button" data-usar-ejemplo>Usar transcripción de ejemplo</button>
+        <button class="btn" type="submit">Generar borrador SOAP</button>
+      </div>
+    </form>
+    {% elif actual and actual.transcripcion %}
+      <pre class="transcripcion">{{ actual.transcripcion }}</pre>
+    {% else %}
+      <div class="vacio">Sin transcripción.</div>
+    {% endif %}
+
+    {% if frases %}
+    <h3 class="informe-sec">Cómo se clasificó cada frase</h3>
+    <div class="table-wrap">
+      <table class="tabla">
+        <thead><tr><th>#</th><th>Frase</th><th>Sección</th><th>Por qué</th></tr></thead>
+        <tbody>
+        {% for f in frases %}
+          <tr><td class="num">{{ f.orden }}</td>
+              <td class="small">{% if f.hablante %}<span class="muted">{{ f.hablante|capitalize }}:</span> {% endif %}{{ f.frase }}</td>
+              <td>{% if f.seccion %}<b class="mono">{{ f.seccion }}</b>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="small muted">{{ f.motivo }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card nota-soap">
+    <div class="card-head">
+      <h2 class="card-title">2. Nota SOAP</h2>
+      {% if actual %}<span class="card-sub">versión {{ actual.version }} · {{ 'generada' if actual.origen == 'generada' else 'editada' }} por {{ actual.autor }} · {{ actual.fecha_hora|fechahora }}
+        {% if actual.estado == 'firmada' %}{{ badge('aceptada', 'Firmada') }}{% else %}{{ badge('pendiente', 'Borrador') }}{% endif %}</span>{% endif %}
+    </div>
+    {% if not actual %}
+      <div class="vacio">Todavía no hay nota. Escriba la transcripción y genere el borrador.</div>
+    {% elif editable and actual is sameas notas[0] %}
+      <form method="post" action="{{ url_for('notas.guardar', id_encuentro=enc.id_encuentro) }}" class="form-grid" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% for campo, letra, nombre in SECCIONES %}
+        <div class="field full"><label for="{{ campo }}"><b class="mono">{{ letra }}</b> · {{ nombre }}</label>
+          <textarea id="{{ campo }}" name="{{ campo }}" rows="{{ 7 if letra in 'OA' else 5 }}">{{ actual[campo] }}</textarea></div>
+        {% endfor %}
+        <div class="form-actions full"><button class="btn sec" type="submit">Guardar cambios como versión nueva</button></div>
+      </form>
+      {% if puede_firmar %}
+      <div class="form-actions">{{ boton_post(url_for('notas.firmar', id_nota=actual.id_nota), 'Firmar nota (definitiva)', 'btn',
+            '¿Firmar la versión ' ~ actual.version ~ '? Después ya no se podrá cambiar.') }}</div>
+      {% endif %}
+    {% else %}
+      {% for campo, letra, nombre in SECCIONES %}
+        <h3 class="informe-sec"><span class="mono">{{ letra }}</span> · {{ nombre }}</h3>
+        <p class="nota-texto">{{ actual[campo] }}</p>
+      {% endfor %}
+      {% if puede_firmar %}
+      <div class="form-actions">{{ boton_post(url_for('notas.firmar', id_nota=actual.id_nota), 'Firmar nota (definitiva)', 'btn',
+            '¿Firmar la versión ' ~ actual.version ~ '? Después ya no se podrá cambiar.') }}</div>
+      {% endif %}
+    {% endif %}
+
+    {% if notas|length > 1 or (notas and actual is not sameas notas[0]) %}
+    <h3 class="informe-sec no-print">Versiones</h3>
+    <ul class="versiones no-print">
+      {% for n in notas %}
+      <li>{% if n is sameas actual %}<b>v{{ n.version }}</b>{% else %}<a class="link" href="{{ url_for('notas.nota', id_encuentro=enc.id_encuentro, version=n.version) }}">v{{ n.version }}</a>{% endif %}
+        · {{ n.origen }} por {{ n.autor }} · {{ n.fecha_hora|fechahora }}{% if n.estado == 'firmada' %} · {{ badge('aceptada', 'Firmada') }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+</div>
+<script>
+  document.querySelector('[data-usar-ejemplo]')?.addEventListener('click', () => {
+    const t = document.getElementById('transcripcion');
+    if (!t.value.trim() || confirm('¿Reemplazar el texto actual por la transcripción de ejemplo?')) t.value = t.dataset.ejemplo;
+  });
+</script>
+{% endblock %}

@@ -28,7 +28,7 @@ if [ "${1:-}" != "--si" ]; then
 fi
 
 echo "PostgreSQL ($DB_NAME en $DB_HOST:$DB_PORT):"
-for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal 08_chatbot; do
+for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal 08_chatbot 09_notas_soap; do
   psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -X -q -v ON_ERROR_STOP=1 -f "db/$f.sql" >/dev/null
   echo "  ✓ $f.sql"
 done

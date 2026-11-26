@@ -16,6 +16,7 @@ from app.signos import bp as signos_bp
 from app.reglas import bp as reglas_bp
 from app.estudios import bp as estudios_bp
 from app.chatbot import bp as asistente_bp
+from app.notas import bp as notas_bp
 from app import seguridad
 
 app = Flask(__name__)
@@ -38,6 +39,7 @@ app.register_blueprint(signos_bp)
 app.register_blueprint(reglas_bp)
 app.register_blueprint(estudios_bp)
 app.register_blueprint(asistente_bp)
+app.register_blueprint(notas_bp)
 
 # Páginas de error en español (templates/errores/error.html)
 ERRORES = {

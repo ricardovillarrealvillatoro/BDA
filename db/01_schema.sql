@@ -490,7 +490,7 @@ CREATE TABLE bitacora_acceso (
   id_usuario   BIGINT      NOT NULL REFERENCES usuario(id_usuario),
   id_paciente  BIGINT      NOT NULL REFERENCES paciente(id_paciente),
   id_encuentro BIGINT      REFERENCES encuentro(id_encuentro),
-  recurso      VARCHAR(20) NOT NULL CHECK (recurso IN ('expediente','edicion','consulta','recomendacion','informe','laboratorio')),
+  recurso      VARCHAR(20) NOT NULL CHECK (recurso IN ('expediente','edicion','consulta','recomendacion','informe','laboratorio','nota')),
   permitido    BOOLEAN     NOT NULL,
   ip           INET,
   fecha_hora   TIMESTAMP   NOT NULL DEFAULT now()

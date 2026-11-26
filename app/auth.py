@@ -24,6 +24,12 @@ PERMISOS = {
     "signos": {"medico", "admin_clinico"},
     "estudios": {"medico", "admin_clinico"},
     "asistente": {"medico", "admin_clinico"},
+    # Nota SOAP: la consultan médicos, administradores y auditores; la escriben el tratante o un administrador
+    # (sp_guardar_nota_soap) y solo el médico tratante la firma (sp_firmar_nota_soap)
+    "notas": {"medico", "admin_clinico", "auditor"},
+    "notas.generar": {"medico", "admin_clinico"},
+    "notas.guardar": {"medico", "admin_clinico"},
+    "notas.firmar": {"medico"},
     # Reglas clínicas: todos las consultan; solo el administrador clínico las edita; médicos y
     # administradores las prueban con escenarios simulados (no se guarda nada)
     "reglas": {"medico", "admin_clinico", "auditor"},

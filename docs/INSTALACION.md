@@ -52,7 +52,7 @@ Scripts **en este orden** (desde la raíz del proyecto):
 
 ```bash
 export PGPASSWORD='cambie-esta-clave'
-for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal 08_chatbot; do
+for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal 08_chatbot 09_notas_soap; do
   psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
 done
 ```
@@ -67,6 +67,7 @@ done
 | `triggers.sql` | código 0 | Auditoría, bitácoras inmutables e integridad del copiloto y del editor de reglas |
 | `07_multimodal.sql` | código 0 | Hallazgos de imagen (CIE-10), variables de genómica e imagen y reglas RC-31 y RC-81 (se crean como borrador y se activan con `sp_activar_version_regla`); se puede volver a ejecutar sin duplicar |
 | `08_chatbot.sql` | código 0 | Asistente por reglas: tablas del flujo y de conversaciones, función de palabras clave y el flujo; se puede volver a ejecutar (actualiza el flujo) |
+| `09_notas_soap.sql` | código 0 | Transcripción y nota SOAP: tabla de versiones, palabras clave por sección, clasificador, procedimientos de guardar y firmar; se puede volver a ejecutar sin perder notas |
 
 Los únicos mensajes fueron avisos esperados, no errores:
 
@@ -175,7 +176,7 @@ prueba. Para conservar la base actual, aplique lo nuevo sin recargar el esquema:
 # Tabla nueva de la bitácora de consultas (solo si no existe)
 psql -h localhost -U medassist_app -d medassist -c "$(sed -n '/^CREATE TABLE bitacora_acceso/,$p' db/01_schema.sql)"
 # Scripts que se pueden volver a ejecutar sin borrar datos
-for f in views funciones procedimientos triggers 07_multimodal 08_chatbot; do
+for f in views funciones procedimientos triggers 07_multimodal 08_chatbot 09_notas_soap; do
   psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
 done
 python -m db.mongo_datos_prueba            # sin --reiniciar: completa MongoDB y verifica

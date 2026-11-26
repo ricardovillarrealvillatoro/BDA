@@ -6,6 +6,7 @@ from app.auth import login_required
 from app.acceso import filtro_pacientes, verificar_encuentro, verificar_paciente
 from app.consultas import (obtener_encuentro, obtener_diagnosticos, obtener_prescripciones, obtener_ordenes,
                            obtener_recomendaciones)
+from app.notas import SECCIONES, obtener_notas
 
 # Mismo prefijo que la ruta /report que existía en main.py
 bp = Blueprint('reportes', __name__, url_prefix='/report')
@@ -80,7 +81,10 @@ def consulta(id_encuentro):
             ordenes = obtener_ordenes(cur, id_encuentro)
             prescripciones = obtener_prescripciones(cur, id_encuentro)
             recomendaciones = obtener_recomendaciones(cur, id_encuentro)
+            # Nota SOAP: la firmada o, si no hay, la última versión (marcada como borrador)
+            notas = obtener_notas(cur, id_encuentro)
+            nota = next((n for n in notas if n['estado'] == 'firmada'), notas[0] if notas else None)
 
-    return render_template('reportes/consulta.html', enc=enc, p=p, medico=medico, diagnosticos=diagnosticos,
+    return render_template('reportes/consulta.html', nota=nota, SECCIONES=SECCIONES, enc=enc, p=p, medico=medico, diagnosticos=diagnosticos,
                            ordenes=ordenes, prescripciones=prescripciones, recomendaciones=recomendaciones,
                            ahora=datetime.now)

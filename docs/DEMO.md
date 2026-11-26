@@ -254,6 +254,23 @@ de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la seri
 
 ## Complementos
 
+- **Transcripción y nota SOAP.** En la consulta #85 (como `helen.rostova`), **Nota SOAP → Usar transcripción de
+  ejemplo → Generar borrador SOAP**. No es inteligencia artificial: `fn_soap_clasificar` divide la conversación en
+  frases y asigna cada una a S, O, A o P comparándola con las palabras clave de `soap_palabra_clave` (las preguntas
+  se omiten); la tabla «Cómo se clasificó cada frase» muestra por qué. Flask completa cada sección con lo que ya está
+  registrado: motivo, antecedentes y alergias (S); último valor de cada signo vital desde MongoDB, laboratorio e
+  imagen (O); diagnósticos CIE-10 y recomendaciones del copiloto con su decisión (A); prescripciones, estudios
+  pendientes y acciones decididas (P). Corrija una sección y **Guardar** crea la versión 2 (la 1 queda igual);
+  **Firmar** la deja definitiva. La nota aparece en el **Informe** de la consulta.
+
+  ```sql
+  SELECT id_nota, version, origen, estado, fecha_hora, fecha_firma, left(plan, 60) AS plan
+  FROM nota_soap WHERE id_encuentro = 85 ORDER BY version;
+  -- La versión firmada no cambia ni se borra
+  UPDATE nota_soap SET plan = 'otro' WHERE id_encuentro = 85;
+  -- ERROR:  La versión 1 de la nota no se modifica: guarde una versión nueva.
+  ```
+
 - **Asistente por reglas (chatbot).** Botón **Asistente** abajo a la derecha (médicos y administradores). No es
   inteligencia artificial: sigue el flujo guardado en `chatbot_nodo` / `chatbot_opcion` y reconoce solo palabras
   clave (`fn_chatbot_siguiente`). Pruebe: *Mis consultas abiertas → consulta #85 → Signos vitales*; escriba

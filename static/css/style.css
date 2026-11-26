@@ -1219,3 +1219,14 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .asistente-entrada { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--slate-200); }
 .asistente-entrada input { flex: 1; padding: 7px 10px; border: 1px solid var(--slate-300); border-radius: var(--radius); font-size: 13px; }
 @media print { .asistente { display: none; } }
+
+/* ---------- Nota SOAP (templates/notas/nota.html) ---------- */
+.nota-grid { align-items: start; }
+.transcripcion { white-space: pre-wrap; font: inherit; font-size: 13px; background: var(--slate-50, #f8fafc);
+                 border: 1px solid var(--slate-200, #e2e8f0); border-radius: 8px; padding: 12px; margin: 0; }
+.nota-texto { white-space: pre-line; line-height: 1.55; margin: 4px 0 12px; }
+.nota-soap textarea { font-size: 13px; }
+.versiones { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-size: 13px; }
+@media print {
+  .nota-grid { display: block; }
+}

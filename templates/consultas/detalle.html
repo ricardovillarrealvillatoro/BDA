@@ -11,6 +11,9 @@
     {{ boton_post(url_for('consultas.cerrar', id_encuentro=enc.id_encuentro), 'Cerrar consulta', 'btn',
                   '¿Cerrar la consulta? Después ya no se podrá modificar.') }}
   {% endif %}
+  {% if enc.estado != 'cancelado' and puede_ver('notas.nota') %}
+    <a class="btn sec" href="{{ url_for('notas.nota', id_encuentro=enc.id_encuentro) }}">{{ icono('editar', 16) }} Nota SOAP</a>
+  {% endif %}
   {% if not abierta and puede_ver('reportes.consulta') %}
     <a class="btn sec" href="{{ url_for('reportes.consulta', id_encuentro=enc.id_encuentro) }}">{{ icono('informes', 16) }} Informe</a>
   {% endif %}
