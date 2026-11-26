@@ -90,6 +90,32 @@ La conexión se toma de variables de entorno (`app/db.py`); los valores por defe
 export DB_PASSWORD='cambie-esta-clave'   # Windows (PowerShell): $env:DB_PASSWORD = '...'
 ```
 
+### Archivo de variables (`medassist.env`)
+
+Un `export` solo dura en la terminal donde se escribió; al cerrar la sesión (por ejemplo, la conexión SSH a la
+VM de Google Cloud) las variables se pierden y la app o los scripts fallan con `fe_sendauth: no password supplied`.
+Para no escribirlas cada vez, guárdelas en un archivo **fuera de la carpeta del proyecto**, para que nunca se suba
+al repositorio:
+
+```bash
+cat > ~/medassist.env <<'EOF'
+export DB_HOST=localhost DB_PORT=5432 DB_NAME=medassist DB_USER=medassist_app
+export DB_PASSWORD='la-clave-real-de-medassist_app'
+export MONGO_URI='mongodb://localhost:27017'
+EOF
+chmod 600 ~/medassist.env        # solo su usuario puede leerlo
+```
+
+Cambie `la-clave-real-de-medassist_app` por la contraseña del `CREATE ROLE` (sección *Base de datos*). En producción
+agregue también `FLASK_ENV=production`, `SECRET_KEY` y, detrás de nginx, `PROXY_FIX=1`.
+
+En cada sesión nueva, antes de correr la app o los scripts:
+
+```bash
+source ~/medassist.env           # con la ruta completa, aunque esté dentro de BDA/
+echo $DB_USER                    # debe imprimir medassist_app
+```
+
 ## Pruebas
 
 Con la base instalada (pasos anteriores), desde la raíz del proyecto:
