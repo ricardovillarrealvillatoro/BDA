@@ -34,6 +34,7 @@
       <select id="periodo" name="periodo">{% for v, t in PERIODOS.items() %}<option value="{{ v }}" {{ 'selected' if f.periodo == v }}>{{ t }}</option>{% endfor %}</select></div>
     <button class="btn" type="submit">{{ icono('buscar', 16) }} Aplicar</button>
     <a class="btn sec" href="{{ url_for('rendimiento.inicio') }}">Limpiar</a>
+    <a class="btn sec" href="{{ url_for('rendimiento.exportar', **request.args) }}">{{ icono('descargar', 16) }} Exportar CSV</a>
   </form>
 
   <div class="kpis indicadores">
@@ -117,7 +118,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/highcharts@12.6.2/highcharts.js"></script>
-<script src="{{ url_for('static', filename='js/graficas.js') }}"></script>
+{% include "partials/_highcharts.html" %}
 <script src="{{ url_for('static', filename='js/rendimiento.js') }}"></script>
 {% endblock %}

@@ -255,3 +255,21 @@ def firmar(id_nota):
     except psycopg.Error as e:
         flash(f"No se firmó la nota: {mensaje_error(e)}", "error")
     return redirect(url_for('notas.nota', id_encuentro=fila['id_encuentro']))
+
+
+@bp.route('/consulta/<int:id_encuentro>/pdf')
+@login_required
+def pdf(id_encuentro):
+    from app import pdf as documentos
+    verificar_encuentro(id_encuentro, 'nota')
+    with conectar() as conn:
+        with conn.cursor() as cur:
+            enc = obtener_encuentro(cur, id_encuentro)
+            notas = obtener_notas(cur, id_encuentro)
+    version = request.args.get('version', type=int)
+    nota = next((n for n in notas if n['version'] == version), None) if version else \
+        next((n for n in notas if n['estado'] == 'firmada'), notas[0] if notas else None)
+    if not nota:
+        abort(404)
+    return documentos.respuesta(documentos.nota_soap(enc, nota),
+                                f"nota_soap_consulta_{id_encuentro}_v{nota['version']}.pdf")

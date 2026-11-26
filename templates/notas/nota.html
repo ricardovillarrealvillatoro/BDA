@@ -5,7 +5,7 @@
 {% block acciones %}
   <a class="btn sec" href="{{ url_for('consultas.detalle', id_encuentro=enc.id_encuentro) }}">← Volver a la consulta</a>
   {% if actual %}
-    {% if puede_ver('notas.pdf') %}<a class="btn sec" href="{{ url_for('notas.pdf', id_encuentro=enc.id_encuentro, version=actual.version) }}">{{ icono('informes', 16) }} Descargar PDF</a>{% endif %}
+    {% if puede_ver('notas.pdf') %}<a class="btn sec" href="{{ url_for('notas.pdf', id_encuentro=enc.id_encuentro, version=actual.version) }}">{{ icono('descargar', 16) }} Descargar PDF</a>{% endif %}
     <button class="btn sec" type="button" data-imprimir>{{ icono('imprimir', 16) }} Imprimir</button>
   {% endif %}
 {% endblock %}

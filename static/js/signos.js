@@ -34,6 +34,7 @@
                        label: { text: `Crítico ${v}`, align: "right", x: -4, style: { color: COLOR.critico, fontSize: "10px" } } }));
 
       Highcharts.chart(caja, {
+        exporting: { filename: "medassist-signos-" + s.nombre.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").toLowerCase() },
         chart: { type: "line", height: 200, spacing: [10, 6, 8, 4], style: { fontFamily: "Geist, sans-serif" } },
         title: { text: s.nombre, align: "left", style: { fontSize: "13px", fontWeight: "600", color: "#0f172a" } },
         subtitle: { text: `${s.unidad} · ${s.puntos.length} ${s.puntos.length === 1 ? "medición" : "mediciones"}`, align: "left",

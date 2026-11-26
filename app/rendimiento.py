@@ -1,6 +1,8 @@
+import csv
+import io
 from datetime import date, timedelta
 
-from flask import Blueprint, flash, render_template, request
+from flask import Blueprint, Response, flash, render_template, request
 from app.db import conectar
 from app.auth import login_required
 
@@ -42,30 +44,38 @@ def leer_fecha(nombre, defecto):
         return defecto
 
 
+def leer_filtros(cur):
+    """Filtros de la página (periodo de fechas, médico, regla y agrupación); los comparte la exportación a CSV."""
+    cur.execute("SELECT min(fecha_recomendacion)::DATE AS primera FROM vw_concordancia")
+    primera = cur.fetchone()['primera'] or date.today() - timedelta(days=365)
+    desde = leer_fecha('desde', primera)
+    hasta = leer_fecha('hasta', date.today())
+    if desde > hasta:
+        flash("La fecha inicial era posterior a la final; se intercambiaron.", "warning")
+        desde, hasta = hasta, desde
+    periodo = request.args.get('periodo') if request.args.get('periodo') in PERIODOS else 'month'
+    return {'desde': desde, 'hasta': hasta, 'medico': request.args.get('medico', type=int),
+            'regla': request.args.get('regla', type=int), 'periodo': periodo}
+
+
+def obtener_indicadores(cur, f):
+    # Todos los indicadores en una consulta (fn_indicadores_concordancia, GROUPING SETS)
+    cur.execute("SELECT * FROM fn_indicadores_concordancia(%s, %s, %s, %s, %s)",
+                (f['desde'], f['hasta'], f['medico'], f['regla'], f['periodo']))
+    filas = {}
+    for fila in cur.fetchall():
+        filas.setdefault(fila['dimension'], []).append(fila)
+    return filas
+
+
 @bp.route('/')
 @login_required
 def inicio():
     with conectar() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT min(fecha_recomendacion)::DATE AS primera FROM vw_concordancia")
-            primera = cur.fetchone()['primera'] or date.today() - timedelta(days=365)
-
-            # Filtros: periodo de fechas, médico, regla y agrupación temporal
-            desde = leer_fecha('desde', primera)
-            hasta = leer_fecha('hasta', date.today())
-            if desde > hasta:
-                flash("La fecha inicial era posterior a la final; se intercambiaron.", "warning")
-                desde, hasta = hasta, desde
-            id_medico = request.args.get('medico', type=int)
-            id_regla = request.args.get('regla', type=int)
-            periodo = request.args.get('periodo') if request.args.get('periodo') in PERIODOS else 'month'
-
-            # Todos los indicadores en una consulta (fn_indicadores_concordancia, GROUPING SETS)
-            cur.execute("SELECT * FROM fn_indicadores_concordancia(%s, %s, %s, %s, %s)",
-                        (desde, hasta, id_medico, id_regla, periodo))
-            filas = {}
-            for f in cur.fetchall():
-                filas.setdefault(f['dimension'], []).append(f)
+            f = leer_filtros(cur)
+            periodo = f['periodo']
+            filas = obtener_indicadores(cur, f)
 
             cur.execute("""SELECT DISTINCT id_medico, medico FROM vw_concordancia ORDER BY medico""")
             medicos = cur.fetchall()
@@ -98,5 +108,48 @@ def inicio():
     return render_template('rendimiento/inicio.html', total=total, por_periodo=por_periodo, por_regla=por_regla,
                            por_medico=por_medico, por_prioridad=por_prioridad, grafica=grafica,
                            medicos=medicos, reglas=reglas, especialidades=especialidades, indicadores=indicadores,
-                           f={'desde': desde, 'hasta': hasta, 'medico': id_medico, 'regla': id_regla, 'periodo': periodo},
+                           f=f,
                            PERIODOS=PERIODOS)
+
+
+ORDEN_DIMENSION = {'total': 0, 'medico': 1, 'regla': 2, 'periodo': 3, 'prioridad': 4}
+NOMBRE_DIMENSION = {'total': 'Total', 'medico': 'Médico', 'regla': 'Regla', 'periodo': 'Periodo', 'prioridad': 'Prioridad'}
+
+
+@bp.route('/exportar')
+@login_required
+def exportar():
+    """Los mismos indicadores de la página, con los filtros aplicados, en CSV (se abre en Excel)."""
+    with conectar() as conn:
+        with conn.cursor() as cur:
+            f = leer_filtros(cur)
+            filas = [fila for lista in obtener_indicadores(cur, f).values() for fila in lista]
+            nombres = {}
+            if f['medico']:
+                cur.execute("SELECT nombre || ' ' || apellido_paterno AS n FROM usuario WHERE id_usuario = %s", (f['medico'],))
+                nombres['medico'] = (cur.fetchone() or {}).get('n')
+            if f['regla']:
+                cur.execute("SELECT codigo FROM regla_clinica WHERE id_regla = %s", (f['regla'],))
+                nombres['regla'] = (cur.fetchone() or {}).get('codigo')
+    filas.sort(key=lambda r: (ORDEN_DIMENSION.get(r['dimension'], 9), str(r['clave'])))
+
+    salida = io.StringIO()
+    salida.write('\ufeff')   # BOM: Excel abre bien los acentos
+    w = csv.writer(salida)
+    w.writerow(['# MedAssist · indicadores de concordancia', f"desde {f['desde']:%d/%m/%Y}", f"hasta {f['hasta']:%d/%m/%Y}",
+                f"médico: {nombres.get('medico') or 'todos'}", f"regla: {nombres.get('regla') or 'todas'}",
+                f"agrupado por: {PERIODOS[f['periodo']].lower()}"])
+    w.writerow(['dimension', 'clave', 'etiqueta', 'recomendaciones', 'decididas', 'aceptadas', 'modificadas', 'rechazadas',
+                'pendientes', 'pct_aceptadas', 'pct_modificadas', 'pct_rechazadas', 'concordancia'])
+    for r in filas:
+        etiqueta = (etiqueta_periodo(date.fromisoformat(r['clave']), f['periodo']) if r['dimension'] == 'periodo'
+                    else r['etiqueta'])
+        w.writerow([NOMBRE_DIMENSION.get(r['dimension'], r['dimension']), r['clave'] or '', etiqueta or 'Total',
+                    r['recomendaciones'], r['decididas'], r['aceptadas'], r['modificadas'], r['rechazadas'],
+                    r['pendientes'], r['pct_aceptadas'] if r['pct_aceptadas'] is not None else '',
+                    r['pct_modificadas'] if r['pct_modificadas'] is not None else '',
+                    r['pct_rechazadas'] if r['pct_rechazadas'] is not None else '',
+                    r['concordancia'] if r['concordancia'] is not None else ''])
+    nombre = f"indicadores_concordancia_{f['desde']:%Y%m%d}_{f['hasta']:%Y%m%d}.csv"
+    return Response(salida.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename="{nombre}"'})

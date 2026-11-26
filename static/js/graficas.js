@@ -1,4 +1,6 @@
-/* Opciones comunes de las gráficas Highcharts de MedAssist (tablero ejecutivo y rendimiento).
+/* Opciones comunes de las gráficas Highcharts de MedAssist (tablero ejecutivo, rendimiento y signos vitales).
+   Menú de descarga (módulos exporting, offline-exporting y export-data): PNG, JPEG, PDF, SVG, CSV y Excel,
+   generados en el navegador, sin enviar los datos a ningún servidor de exportación.
    Colores de decisión validados para daltonismo (ΔE ≥ 15) y contraste ≥ 3:1; los mismos que las barras CSS.
    Las series simples usan un solo color (violeta), que no repite ningún color de decisión.
    Cada gráfica tiene su tabla con los valores en la misma página. */
@@ -15,6 +17,28 @@ window.MedAssistGraficas = (() => {
   const SERIE = "#6250d6";
   const TINTA = { primaria: "#0f172a", secundaria: "#475569", rejilla: "#e2e8f0", superficie: "#ffffff" };
   const PRIORIDAD = { baja: "Baja", media: "Media", alta: "Alta", critica: "Crítica" };
+
+  // Idioma y menú de descarga para todas las gráficas de la página (incluidas las de signos vitales)
+  if (window.Highcharts) {
+    Highcharts.setOptions({
+      lang: {
+        decimalPoint: ".", thousandsSep: ",",
+        contextButtonTitle: "Descargar o imprimir la gráfica",
+        downloadPNG: "Descargar imagen PNG", downloadJPEG: "Descargar imagen JPEG", downloadPDF: "Descargar PDF",
+        downloadSVG: "Descargar imagen SVG", downloadCSV: "Descargar datos (CSV)", downloadXLS: "Descargar datos (Excel)",
+        printChart: "Imprimir gráfica", viewFullscreen: "Ver en pantalla completa", exitFullscreen: "Salir de pantalla completa",
+        viewData: "Ver tabla de datos", hideData: "Ocultar tabla de datos", exportInProgress: "Exportando…",
+      },
+      exporting: {
+        fallbackToExportServer: false,
+        filename: "medassist-grafica",
+        sourceWidth: 900,
+        chartOptions: { chart: { backgroundColor: TINTA.superficie } },
+        buttons: { contextButton: { menuItems: ["downloadPNG", "downloadJPEG", "downloadPDF", "downloadSVG", "separator",
+                                                "downloadCSV", "downloadXLS", "separator", "printChart"] } },
+      },
+    });
+  }
 
   // Marcas delgadas, rejilla discreta, 2px de superficie entre segmentos, extremos de 4px
   const base = (tipo) => ({
@@ -38,6 +62,7 @@ window.MedAssistGraficas = (() => {
   // Barras apiladas aceptadas / modificadas / rechazadas; el tooltip agrega pendientes y concordancia
   const apiladas = (contenedor, filas, horizontal) =>
     Highcharts.chart(contenedor, Highcharts.merge(base(horizontal ? "bar" : "column"), {
+      exporting: { filename: `medassist-${contenedor}` },
       xAxis: { categories: filas.map((f) => f.etiqueta) },
       plotOptions: { series: { stacking: "normal" } },
       tooltip: {
@@ -69,10 +94,7 @@ window.MedAssistGraficas = (() => {
 
   // Si Highcharts no cargó (sin internet), las tablas siguen mostrando los valores
   const disponible = () => {
-    if (window.Highcharts) {
-      Highcharts.setOptions({ lang: { decimalPoint: ".", thousandsSep: "," } });
-      return true;
-    }
+    if (window.Highcharts) return true;
     document.querySelectorAll(".grafica").forEach((g) => {
       g.innerHTML = '<p class="small muted">No se pudo cargar Highcharts; los valores están en las tablas.</p>';
     });

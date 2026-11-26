@@ -6,6 +6,7 @@ from app.auth import login_required
 from app.acceso import filtro_pacientes, verificar_encuentro, verificar_paciente
 from app.consultas import (obtener_encuentro, obtener_diagnosticos, obtener_prescripciones, obtener_ordenes,
                            obtener_recomendaciones)
+from app import pdf
 from app.notas import SECCIONES, obtener_notas
 
 # Mismo prefijo que la ruta /report que existía en main.py
@@ -53,38 +54,47 @@ def inicio():
 
     return render_template('reportes/inicio.html', q=q, pacientes=pacientes, paciente=paciente, consultas=consultas)
 
+def datos_informe(cur, id_encuentro):
+    """Todo lo que lleva el informe de una consulta (página e informe en PDF)."""
+    enc = obtener_encuentro(cur, id_encuentro)
+    cur.execute("SELECT *, EXTRACT(YEAR FROM age(fecha_nacimiento)) AS edad FROM paciente WHERE id_paciente = %s",
+                (enc['id_paciente'],))
+    p = cur.fetchone()
+    cur.execute("""
+        SELECT m.cedula_profesional, esp.nombre AS especialidad
+        FROM medico m
+        LEFT JOIN medico_especialidad me ON m.id_medico = me.id_medico AND me.es_principal
+        LEFT JOIN especialidad esp ON me.id_especialidad = esp.id_especialidad
+        WHERE m.id_medico = %s
+    """, (enc['id_medico'],))
+    medico = cur.fetchone()
+    if medico is None:
+        abort(404)
+    enc['especialidad'] = medico['especialidad']
+    # Nota SOAP: la firmada o, si no hay, la última versión (marcada como borrador)
+    notas = obtener_notas(cur, id_encuentro)
+    nota = next((n for n in notas if n['estado'] == 'firmada'), notas[0] if notas else None)
+    return dict(enc=enc, p=p, medico=medico, nota=nota,
+                diagnosticos=obtener_diagnosticos(cur, id_encuentro), ordenes=obtener_ordenes(cur, id_encuentro),
+                prescripciones=obtener_prescripciones(cur, id_encuentro),
+                recomendaciones=obtener_recomendaciones(cur, id_encuentro))
+
+
 @bp.route('/consulta/<int:id_encuentro>')
 @login_required
 def consulta(id_encuentro):
     verificar_encuentro(id_encuentro, 'informe')
     with conectar() as conn:
         with conn.cursor() as cur:
-            enc = obtener_encuentro(cur, id_encuentro)
+            datos = datos_informe(cur, id_encuentro)
+    return render_template('reportes/consulta.html', SECCIONES=SECCIONES, ahora=datetime.now, **datos)
 
-            cur.execute("SELECT *, EXTRACT(YEAR FROM age(fecha_nacimiento)) AS edad FROM paciente WHERE id_paciente = %s",
-                        (enc['id_paciente'],))
-            p = cur.fetchone()
 
-            cur.execute("""
-                SELECT m.cedula_profesional, esp.nombre AS especialidad
-                FROM medico m
-                LEFT JOIN medico_especialidad me ON m.id_medico = me.id_medico AND me.es_principal
-                LEFT JOIN especialidad esp ON me.id_especialidad = esp.id_especialidad
-                WHERE m.id_medico = %s
-            """, (enc['id_medico'],))
-            medico = cur.fetchone()
-            if medico is None:
-                abort(404)
-            enc['especialidad'] = medico['especialidad']
-
-            diagnosticos = obtener_diagnosticos(cur, id_encuentro)
-            ordenes = obtener_ordenes(cur, id_encuentro)
-            prescripciones = obtener_prescripciones(cur, id_encuentro)
-            recomendaciones = obtener_recomendaciones(cur, id_encuentro)
-            # Nota SOAP: la firmada o, si no hay, la última versión (marcada como borrador)
-            notas = obtener_notas(cur, id_encuentro)
-            nota = next((n for n in notas if n['estado'] == 'firmada'), notas[0] if notas else None)
-
-    return render_template('reportes/consulta.html', nota=nota, SECCIONES=SECCIONES, enc=enc, p=p, medico=medico, diagnosticos=diagnosticos,
-                           ordenes=ordenes, prescripciones=prescripciones, recomendaciones=recomendaciones,
-                           ahora=datetime.now)
+@bp.route('/consulta/<int:id_encuentro>/pdf')
+@login_required
+def consulta_pdf(id_encuentro):
+    verificar_encuentro(id_encuentro, 'informe')
+    with conectar() as conn:
+        with conn.cursor() as cur:
+            datos = datos_informe(cur, id_encuentro)
+    return pdf.respuesta(pdf.informe_consulta(**datos), f"informe_consulta_{id_encuentro}.pdf")

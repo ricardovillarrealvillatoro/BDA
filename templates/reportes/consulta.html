@@ -3,6 +3,7 @@
 {% block title %}Informe de consulta #{{ enc.id_encuentro }}{% endblock %}
 {% block acciones %}
   <a class="btn sec" href="{{ url_for('consultas.detalle', id_encuentro=enc.id_encuentro) }}">Ver consulta</a>
+  <a class="btn sec" href="{{ url_for('reportes.consulta_pdf', id_encuentro=enc.id_encuentro) }}">{{ icono('descargar', 16) }} Descargar PDF</a>
   <button class="btn" type="button" data-imprimir>{{ icono('imprimir', 16) }} Imprimir</button>
 {% endblock %}
 {% block content %}

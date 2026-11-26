@@ -254,6 +254,11 @@ de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la seri
 
 ## Complementos
 
+- **Reportes descargables.** Cada gráfica (tablero, rendimiento, signos vitales) tiene el menú ☰ de Highcharts:
+  PNG, JPEG, PDF, SVG, datos en CSV o Excel e imprimir; se generan en el navegador. **Rendimiento → Exportar CSV**
+  descarga los indicadores con los filtros aplicados (total, por médico, regla, periodo y prioridad, de
+  `fn_indicadores_concordancia`). **Informe de la consulta → Descargar PDF** y **Nota SOAP → Descargar PDF**
+  generan el documento en el servidor. La auditoría sigue exportándose a CSV desde **Auditoría**.
 - **Tablero ejecutivo.** Como `admin` (**Panel principal → Tablero general**) o `auditor`: indicadores y cuatro
   gráficas Highcharts calculadas en PostgreSQL: consultas atendidas por mes y decisiones sobre el copiloto por mes
   (`vw_tablero_mensual`), concordancia por médico (`fn_indicadores_concordancia`) y alertas activas por prioridad

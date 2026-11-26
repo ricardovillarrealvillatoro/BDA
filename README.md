@@ -163,6 +163,7 @@ app/
   explicaciones.py   Explicación de cada recomendación (se guarda en MongoDB)
   chatbot.py         Asistente por reglas: sigue el flujo guardado en PostgreSQL (no es IA)
   notas.py           Transcripción y nota SOAP: clasifica frases por palabras clave y completa con datos de la consulta
+  pdf.py             Informe de consulta y nota SOAP en PDF (fpdf2)
   motor.py           Ejecuta el motor de reglas (sp_evaluar_reglas_encuentro) y guarda evidencias en MongoDB
   panel.py           Panel principal: espacio del médico y tablero ejecutivo con gráficas Highcharts (vw_tablero_mensual)
   pacientes.py       CRUD de pacientes
