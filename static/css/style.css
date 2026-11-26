@@ -1230,3 +1230,8 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 @media print {
   .nota-grid { display: block; }
 }
+
+/* ---------- Tablero ejecutivo (templates/panel/general.html) ---------- */
+.tabla-datos { margin-top: 8px; font-size: 13px; }
+.tabla-datos summary { cursor: pointer; color: var(--slate-600); }
+.tabla-datos table { margin-top: 8px; }

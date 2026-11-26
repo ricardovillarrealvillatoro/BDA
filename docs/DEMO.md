@@ -254,6 +254,11 @@ de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la seri
 
 ## Complementos
 
+- **Tablero ejecutivo.** Como `admin` (**Panel principal → Tablero general**) o `auditor`: indicadores y cuatro
+  gráficas Highcharts calculadas en PostgreSQL: consultas atendidas por mes y decisiones sobre el copiloto por mes
+  (`vw_tablero_mensual`), concordancia por médico (`fn_indicadores_concordancia`) y alertas activas por prioridad
+  (`vw_alertas_activas`). Cada gráfica tiene «Ver valores» con la tabla. Después del paso 5 la barra del mes actual
+  suma la recomendación aceptada.
 - **Transcripción y nota SOAP.** En la consulta #85 (como `helen.rostova`), **Nota SOAP → Usar transcripción de
   ejemplo → Generar borrador SOAP**. No es inteligencia artificial: `fn_soap_clasificar` divide la conversación en
   frases y asigna cada una a S, O, A o P comparándola con las palabras clave de `soap_palabra_clave` (las preguntas

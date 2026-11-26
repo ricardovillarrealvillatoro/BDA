@@ -118,5 +118,6 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/highcharts@12.6.2/highcharts.js"></script>
+<script src="{{ url_for('static', filename='js/graficas.js') }}"></script>
 <script src="{{ url_for('static', filename='js/rendimiento.js') }}"></script>
 {% endblock %}

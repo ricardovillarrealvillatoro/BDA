@@ -244,3 +244,39 @@ JOIN regla_clinica rc ON vr.id_regla = rc.id_regla
 JOIN encuentro e ON r.id_encuentro = e.id_encuentro
 LEFT JOIN decision_medica dm ON r.id_recomendacion = dm.id_recomendacion
 JOIN usuario u ON u.id_usuario = COALESCE(dm.id_medico, e.id_medico);
+
+-- Tablero ejecutivo (panel/general.html): por mes, de los últimos 12 con datos hasta el mes actual, las
+-- consultas atendidas y canceladas y las recomendaciones del copiloto según la decisión del médico.
+CREATE OR REPLACE VIEW vw_tablero_mensual AS
+WITH limites AS (
+    SELECT GREATEST(date_trunc('month', min(fecha_inicio)), date_trunc('month', LOCALTIMESTAMP) - INTERVAL '11 months') AS desde,
+           date_trunc('month', LOCALTIMESTAMP) AS hasta
+    FROM encuentro
+),
+meses AS (
+    SELECT generate_series(COALESCE(desde, hasta), hasta, INTERVAL '1 month')::DATE AS mes FROM limites
+),
+consultas AS (
+    SELECT date_trunc('month', fecha_inicio)::DATE AS mes,
+           COUNT(*) FILTER (WHERE estado <> 'cancelado') AS atendidas,
+           COUNT(*) FILTER (WHERE estado = 'cancelado') AS canceladas
+    FROM encuentro GROUP BY 1
+),
+copiloto AS (
+    SELECT date_trunc('month', fecha_recomendacion)::DATE AS mes,
+           COUNT(*) AS recomendaciones,
+           COUNT(*) FILTER (WHERE estado = 'aceptada') AS aceptadas,
+           COUNT(*) FILTER (WHERE estado = 'modificada') AS modificadas,
+           COUNT(*) FILTER (WHERE estado = 'rechazada') AS rechazadas,
+           COUNT(*) FILTER (WHERE estado = 'pendiente') AS pendientes
+    FROM vw_concordancia GROUP BY 1
+)
+SELECT m.mes,
+       COALESCE(c.atendidas, 0) AS consultas, COALESCE(c.canceladas, 0) AS canceladas,
+       COALESCE(k.recomendaciones, 0) AS recomendaciones, COALESCE(k.aceptadas, 0) AS aceptadas,
+       COALESCE(k.modificadas, 0) AS modificadas, COALESCE(k.rechazadas, 0) AS rechazadas,
+       COALESCE(k.pendientes, 0) AS pendientes
+FROM meses m
+LEFT JOIN consultas c USING (mes)
+LEFT JOIN copiloto k USING (mes)
+ORDER BY m.mes;

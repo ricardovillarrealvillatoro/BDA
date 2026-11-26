@@ -164,7 +164,7 @@ app/
   chatbot.py         Asistente por reglas: sigue el flujo guardado en PostgreSQL (no es IA)
   notas.py           Transcripción y nota SOAP: clasifica frases por palabras clave y completa con datos de la consulta
   motor.py           Ejecuta el motor de reglas (sp_evaluar_reglas_encuentro) y guarda evidencias en MongoDB
-  panel.py           Panel principal: espacio del médico y tablero general
+  panel.py           Panel principal: espacio del médico y tablero ejecutivo con gráficas Highcharts (vw_tablero_mensual)
   pacientes.py       CRUD de pacientes
   medicos.py         CRUD de médicos y especialidades
   consultas.py       CRUD de consultas: diagnósticos, órdenes, recetas y decisiones

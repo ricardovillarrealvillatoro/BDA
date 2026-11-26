@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/_macros.html" import badge, PRIORIDAD, TIPO_CONSULTA %}
-{% block title %}Tablero clínico{% endblock %}
-{% block subtitulo %}<div class="sub">Indicadores en tiempo real · vw_indicadores_atencion, vw_pacientes_consultas_pendientes y vw_alertas_activas</div>{% endblock %}
+{% block title %}Tablero ejecutivo{% endblock %}
+{% block subtitulo %}<div class="sub">Indicadores en tiempo real calculados en PostgreSQL · vw_tablero_mensual, fn_indicadores_concordancia, vw_alertas_activas</div>{% endblock %}
 {% block acciones %}{% if tiene_rol('medico') %}<a class="btn sec" href="{{ url_for('panel.inicio') }}">{{ icono('inicio', 16) }} Mi espacio clínico</a>{% endif %}{% endblock %}
 {% block content %}
 <section class="card">
@@ -14,6 +14,45 @@
     <div class="kpi"><span class="kpi-label">Concordancia (PGC)</span><span class="kpi-value">{{ ind.pgc_global|num }} %</span></div>
   </div>
 </section>
+
+<script type="application/json" id="datos-tablero">{{ tablero|tojson }}</script>
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Consultas atendidas por mes</h2><span class="card-sub">sin canceladas · vw_tablero_mensual</span></div>
+    <div class="grafica" id="grafica-consultas" role="img" aria-label="Consultas atendidas por mes; los valores están en la tabla de abajo"></div>
+    <details class="tabla-datos"><summary>Ver valores</summary>
+      <table class="tabla"><thead><tr><th>Mes</th><th class="num">Atendidas</th><th class="num">Canceladas</th></tr></thead><tbody>
+        {% for m in tablero.meses %}<tr><td>{{ m.etiqueta }}</td><td class="num">{{ m.consultas }}</td><td class="num">{{ m.canceladas }}</td></tr>{% endfor %}
+      </tbody></table></details>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Decisiones sobre el copiloto por mes</h2><span class="card-sub">recomendaciones generadas en el mes, según la decisión del médico</span></div>
+    <div class="grafica" id="grafica-decisiones" role="img" aria-label="Recomendaciones aceptadas, modificadas y rechazadas por mes; los valores están en la tabla de abajo"></div>
+    <details class="tabla-datos"><summary>Ver valores</summary>
+      <table class="tabla"><thead><tr><th>Mes</th><th class="num">Generadas</th><th class="num">Aceptadas</th><th class="num">Modificadas</th><th class="num">Rechazadas</th><th class="num">Pendientes</th><th class="num">Concordancia</th></tr></thead><tbody>
+        {% for m in tablero.meses %}<tr><td>{{ m.etiqueta }}</td><td class="num">{{ m.recomendaciones }}</td><td class="num">{{ m.aceptadas }}</td><td class="num">{{ m.modificadas }}</td><td class="num">{{ m.rechazadas }}</td><td class="num">{{ m.pendientes }}</td><td class="num">{{ m.concordancia|num }}{{ ' %' if m.concordancia is not none }}</td></tr>{% endfor %}
+      </tbody></table></details>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Concordancia por médico</h2><span class="card-sub">(aceptadas + ½ modificadas) / decididas · todo el historial</span></div>
+    {% if tablero.medicos %}
+    <div class="grafica grafica-reglas" id="grafica-medicos" style="--filas: {{ tablero.medicos|length }}" role="img" aria-label="Porcentaje de concordancia de cada médico; los valores están en la tabla de abajo"></div>
+    {% else %}<div class="vacio">Todavía no hay decisiones registradas.</div>{% endif %}
+    <details class="tabla-datos"><summary>Ver valores</summary>
+      <table class="tabla"><thead><tr><th>Médico</th><th class="num">Decididas</th><th class="num">Pendientes</th><th class="num">Concordancia</th></tr></thead><tbody>
+        {% for m in tablero.medicos %}<tr><td>{{ m.etiqueta }}</td><td class="num">{{ m.decididas }}</td><td class="num">{{ m.pendientes }}</td><td class="num">{{ m.concordancia|num }} %</td></tr>{% endfor %}
+      </tbody></table></details>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">Alertas activas por prioridad</h2><span class="card-sub">recomendaciones sin decisión en consultas abiertas</span></div>
+    <div class="grafica" id="grafica-alertas" role="img" aria-label="Alertas activas por prioridad; los valores están en la tabla de abajo"></div>
+    <details class="tabla-datos"><summary>Ver valores</summary>
+      <table class="tabla"><thead><tr><th>Prioridad</th><th class="num">Alertas</th></tr></thead><tbody>
+        {% for a in tablero.alertas %}<tr><td>{{ PRIORIDAD[a.prioridad] }}</td><td class="num">{{ a.n }}</td></tr>{% endfor %}
+      </tbody></table></details>
+  </section>
+</div>
+
 <div class="grid-2">
   <section class="card">
     <div class="card-head"><h2 class="card-title">Consultas abiertas</h2><span class="card-sub">vw_pacientes_consultas_pendientes</span></div>
@@ -52,4 +91,9 @@
     </div>
   </section>
 </div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/highcharts@12.6.2/highcharts.js"></script>
+<script src="{{ url_for('static', filename='js/graficas.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tablero.js') }}"></script>
 {% endblock %}

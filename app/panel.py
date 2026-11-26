@@ -3,7 +3,7 @@ from app.db import conectar
 from app.auth import login_required, tiene_rol
 from app.consultas import (obtener_encuentro, obtener_diagnosticos, obtener_prescripciones,
                            obtener_recomendaciones, puede_modificar)
-from app.rendimiento import CONTEOS
+from app.rendimiento import CONTEOS, PRIORIDADES, etiqueta_periodo
 from app.signos import obtener_signos
 from app.acceso import acceso_total
 
@@ -43,7 +43,33 @@ def tablero_general():
             cur.execute("SELECT * FROM vw_alertas_activas ORDER BY nivel_prioridad DESC, fecha_hora DESC LIMIT 15")
             alertas = cur.fetchall()
 
-    return render_template('panel/general.html', ind=ind, pendientes=pendientes, alertas=alertas)
+            tablero = datos_tablero(cur)
+
+    return render_template('panel/general.html', ind=ind, pendientes=pendientes, alertas=alertas, tablero=tablero,
+                           PRIORIDADES=PRIORIDADES)
+
+
+def datos_tablero(cur):
+    """Series de las gráficas del tablero ejecutivo, todas calculadas en PostgreSQL."""
+    cur.execute("SELECT * FROM vw_tablero_mensual")
+    meses = []
+    for f in cur.fetchall():
+        decididas = f['aceptadas'] + f['modificadas'] + f['rechazadas']
+        # Misma fórmula que fn_indicadores_concordancia: (aceptadas + ½ modificadas) / decididas
+        meses.append(dict(f, etiqueta=etiqueta_periodo(f['mes'], 'month'), decididas=decididas,
+                          concordancia=round(100 * (f['aceptadas'] + 0.5 * f['modificadas']) / decididas, 1)
+                                       if decididas else None))
+    # Concordancia de cada médico en todo el historial (fn_indicadores_concordancia, dimensión médico)
+    cur.execute("""SELECT etiqueta, recomendaciones, decididas, aceptadas, modificadas, rechazadas, pendientes, concordancia
+                   FROM fn_indicadores_concordancia('2000-01-01', current_date, NULL, NULL, 'month')
+                   WHERE dimension = 'medico' AND decididas > 0
+                   ORDER BY concordancia DESC NULLS LAST, decididas DESC, etiqueta""")
+    medicos = [dict(f, concordancia=float(f['concordancia'])) for f in cur.fetchall()]
+    cur.execute("SELECT prioridad_asignada AS prioridad, COUNT(*) AS n FROM vw_alertas_activas GROUP BY 1")
+    conteo = {f['prioridad']: f['n'] for f in cur.fetchall()}
+    alertas = [{'prioridad': p, 'n': conteo.get(p, 0)} for p in PRIORIDADES]
+    return {'meses': [{k: (v.isoformat() if k == 'mes' else v) for k, v in f.items()} for f in meses],
+            'medicos': medicos, 'alertas': alertas}
 
 
 def espacio_medico():
