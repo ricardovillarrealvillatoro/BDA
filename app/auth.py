@@ -23,6 +23,7 @@ PERMISOS = {
     "medicos": {"medico", "admin_clinico", "auditor"},
     "signos": {"medico", "admin_clinico"},
     "estudios": {"medico", "admin_clinico"},
+    "asistente": {"medico", "admin_clinico"},
     # Reglas clínicas: todos las consultan; solo el administrador clínico las edita; médicos y
     # administradores las prueban con escenarios simulados (no se guarda nada)
     "reglas": {"medico", "admin_clinico", "auditor"},

@@ -34,7 +34,7 @@ pip install -r requirements.txt
 2. Cargar los scripts **en este orden** (`01_schema.sql` borra todo lo anterior, así que sirve para reiniciar la base):
 
    ```bash
-   for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal; do
+   for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal 08_chatbot; do
      psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
    done
    ```
@@ -48,6 +48,7 @@ pip install -r requirements.txt
    | `procedimientos.sql` | 17 procedimientos almacenados (`sp_*`), entre ellos el motor `sp_evaluar_reglas_encuentro`; documentados en [`docs/procedimientos.md`](docs/procedimientos.md) |
    | `triggers.sql` | Auditoría automática de 16 tablas, bitácora inmutable e integridad del copiloto (sin recomendaciones pendientes duplicadas, evidencia de solo lectura) |
    | `07_multimodal.sql` | Hallazgos de imagen (CIE-10 R90–R93), variables clínicas de genómica e imagen y las reglas de ejemplo RC-31 (medicamento + genómica + laboratorio) y RC-81 (imagen + signo vital) |
+   | `08_chatbot.sql` | Asistente por reglas: flujo (`chatbot_nodo`, `chatbot_opcion`), reconocimiento de palabras clave (`fn_chatbot_siguiente`) y registro de conversaciones (`chatbot_mensaje`) |
    | `consultas.sql` | 12 consultas JOIN y complementarias, cada una con su pregunta, resultado y aplicación (las ejecuta la página *Consultas SQL*), documentadas en [`docs/consultas.md`](docs/consultas.md) |
 
 3. Cargar los datos de MongoDB y sus referencias en PostgreSQL (desde la raíz del proyecto, con el entorno virtual activo):
@@ -133,6 +134,7 @@ app/
   mongo.py           Conexión a MongoDB, esquema de las colecciones y verificación de referencias
   signos.py          Captura de signos vitales y lectura de sus series para las gráficas
   explicaciones.py   Explicación de cada recomendación (se guarda en MongoDB)
+  chatbot.py         Asistente por reglas: sigue el flujo guardado en PostgreSQL (no es IA)
   motor.py           Ejecuta el motor de reglas (sp_evaluar_reglas_encuentro) y guarda evidencias en MongoDB
   panel.py           Panel principal: espacio del médico y tablero general
   pacientes.py       CRUD de pacientes

@@ -1,0 +1,16 @@
+{# Asistente por reglas (app/chatbot.py, flujo en db/08_chatbot.sql). static/js/asistente.js lo maneja. #}
+<div class="asistente" id="asistente" data-url="{{ url_for('asistente.mensaje') }}" data-csrf="{{ csrf_token() }}">
+  <button class="asistente-boton" type="button" aria-expanded="false" aria-controls="asistente-panel">{{ icono('copiloto', 18) }} Asistente</button>
+  <section class="asistente-panel" id="asistente-panel" hidden aria-label="Asistente de MedAssist">
+    <header class="asistente-cabeza">
+      <div><b>Asistente MedAssist</b><br><span class="small">Sigue un flujo fijo · no es inteligencia artificial</span></div>
+      <button type="button" class="btn-icon" data-cerrar-asistente aria-label="Cerrar el asistente">×</button>
+    </header>
+    <div class="asistente-mensajes" role="log" aria-live="polite"></div>
+    <div class="asistente-opciones" role="group" aria-label="Opciones"></div>
+    <form class="asistente-entrada" autocomplete="off">
+      <input name="texto" maxlength="300" placeholder="Palabra clave o número de opción" aria-label="Mensaje para el asistente">
+      <button class="btn mini" type="submit">Enviar</button>
+    </form>
+  </section>
+</div>

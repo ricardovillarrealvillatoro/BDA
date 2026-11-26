@@ -28,15 +28,22 @@ def filtro_pacientes(columna):
             [session['id_usuario']])
 
 
-def verificar_paciente(id_paciente, recurso, id_encuentro=None):
-    """403 si el usuario no puede ver al paciente. El intento queda en la bitácora en ambos casos."""
+def puede_ver_paciente(id_paciente, recurso, id_encuentro=None):
+    """True/False (None si el paciente no existe). El intento queda en la bitácora en ambos casos."""
     with conectar() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM paciente WHERE id_paciente = %s", (id_paciente,))
             if not cur.fetchone():
-                abort(404)
+                return None
             cur.execute("CALL sp_registrar_acceso(%s, %s, %s, NULL)", (id_paciente, id_encuentro, recurso))
-            permitido = cur.fetchone()['p_permitido']
+            return cur.fetchone()['p_permitido']
+
+
+def verificar_paciente(id_paciente, recurso, id_encuentro=None):
+    """404 si el paciente no existe, 403 si el usuario no puede verlo. El intento queda en la bitácora."""
+    permitido = puede_ver_paciente(id_paciente, recurso, id_encuentro)
+    if permitido is None:
+        abort(404)
     if not permitido:
         abort(403)
 

@@ -1,7 +1,7 @@
 # Instalación desde cero
 
-Procedimiento **ejecutado completo sobre una base vacía** el 25/11/2026 y de nuevo el 26/11/2026 (con `07_multimodal.sql`), con la salida y los errores que se
-encontraron. Al final de la instalación se ejecutaron las 127 pruebas automatizadas, la demostración de
+Procedimiento **ejecutado completo sobre una base vacía** el 25/11/2026 y de nuevo el 26/11/2026 (con `07_multimodal.sql` y `08_chatbot.sql`), con la salida y los errores que se
+encontraron. Al final de la instalación se ejecutaron las 134 pruebas automatizadas, la demostración de
 [DEMO.md](DEMO.md) y la de auditoría contra esa base nueva; todo pasó.
 
 | Componente | Versión con la que se probó |
@@ -53,7 +53,7 @@ Scripts **en este orden** (desde la raíz del proyecto):
 
 ```bash
 export PGPASSWORD='cambie-esta-clave'
-for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal; do
+for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal 08_chatbot; do
   psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
 done
 ```
@@ -67,6 +67,7 @@ done
 | `procedimientos.sql` | código 0 · 2 avisos | 31 procedimientos `sp_*` |
 | `triggers.sql` | código 0 | Auditoría, bitácoras inmutables e integridad del copiloto y del editor de reglas |
 | `07_multimodal.sql` | código 0 | Hallazgos de imagen (CIE-10), variables de genómica e imagen y reglas RC-31 y RC-81 (se crean como borrador y se activan con `sp_activar_version_regla`); se puede volver a ejecutar sin duplicar |
+| `08_chatbot.sql` | código 0 | Asistente por reglas: tablas del flujo y de conversaciones, función de palabras clave y el flujo; se puede volver a ejecutar (actualiza el flujo) |
 
 Los únicos mensajes fueron avisos esperados, no errores:
 
@@ -111,7 +112,7 @@ entre las dos bases en cualquier momento.
 ## 5. Verificación
 
 ```bash
-python -m pytest -q             # 127 passed: no modifica la base (ROLLBACK + copia temporal de MongoDB)
+python -m pytest -q             # 134 passed: no modifica la base (ROLLBACK + copia temporal de MongoDB)
 python -m db.demo_auditoria     # 5 intentos de modificar las bitácoras, los 5 rechazados
 python main.py                  # http://127.0.0.1:5000 · helen.rostova / MedAssist2026!
 ```
@@ -175,7 +176,7 @@ prueba. Para conservar la base actual, aplique lo nuevo sin recargar el esquema:
 # Tabla nueva de la bitácora de consultas (solo si no existe)
 psql -h localhost -U medassist_app -d medassist -c "$(sed -n '/^CREATE TABLE bitacora_acceso/,$p' db/01_schema.sql)"
 # Scripts que se pueden volver a ejecutar sin borrar datos
-for f in views funciones procedimientos triggers 07_multimodal; do
+for f in views funciones procedimientos triggers 07_multimodal 08_chatbot; do
   psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
 done
 python -m db.mongo_datos_prueba            # sin --reiniciar: completa MongoDB y verifica

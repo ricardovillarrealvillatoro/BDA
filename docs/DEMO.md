@@ -250,6 +250,18 @@ de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la seri
 
 ## Complementos
 
+- **Asistente por reglas (chatbot).** Botón **Asistente** abajo a la derecha (médicos y administradores). No es
+  inteligencia artificial: sigue el flujo guardado en `chatbot_nodo` / `chatbot_opcion` y reconoce solo palabras
+  clave (`fn_chatbot_siguiente`). Pruebe: *Mis consultas abiertas → consulta #85 → Signos vitales*; escriba
+  «pendientes» y elija una para ver su explicación; escriba algo fuera del flujo («diagnostícame») y responde
+  «No entendí». Solo consulta datos de los pacientes del médico (cada acceso queda en `bitacora_acceso`) y no
+  registra ni decide nada. Las conversaciones quedan en `chatbot_mensaje`:
+
+  ```sql
+  SELECT m.fecha_hora, u.username, m.nodo_origen, m.entrada, m.nodo_destino, m.reconocido
+  FROM chatbot_mensaje m JOIN usuario u USING (id_usuario) ORDER BY m.id_mensaje DESC LIMIT 10;
+  ```
+
 - **Regla configurable sin tocar código.** Como `admin`: **Reglas clínicas → Nueva regla**, armar sus
   condiciones (AND / OR / AL_MENOS), revisar la validación, **Probar con un escenario simulado** (datos
   ficticios en una transacción con ROLLBACK: no se guarda nada) y **Activar**. Desde ese momento el motor la
