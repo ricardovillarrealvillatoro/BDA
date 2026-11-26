@@ -365,6 +365,8 @@ def simular(cur, version, form):
     id_encuentro = cur.fetchone()['id_encuentro']
 
     datos, signos, avisos, id_orden = [], [], [], None
+    # Lo que en la app viene de MongoDB se arma aquí directamente como JSONB (no se escribe en MongoDB)
+    mongo_simulado = {'genomica': [], 'imagen': []}
     for n in numericas:
         texto = form.get(f"var_{n['id_variable']}", '').strip().replace(',', '.')
         if not texto:
@@ -399,15 +401,16 @@ def simular(cur, version, form):
     for c in codigos:
         if not form.get(f"cod_{c['clave']}"):
             continue
-        creado = _crear_dato_codigo(cur, c, id_paciente, id_encuentro, id_medico)
+        creado = _crear_dato_codigo(cur, c, id_paciente, id_encuentro, id_medico, mongo_simulado)
         if creado:
             datos.append(f"{c['nombre']}: {creado}")
         else:
             avisos.append(f"{c['nombre']} {c['codigo']}: no hay un registro del catálogo con ese código; se omitió.")
 
     # 1) La versión probada, aunque esté en borrador; tmp_evidencia queda con su evaluación aunque no se cumpla
-    cur.execute("CALL sp_evaluar_reglas_encuentro(%s, %s, %s, NULL, NULL)",
-                (id_encuentro, Jsonb(signos), version['id_version_regla']))
+    entradas = (id_encuentro, Jsonb(signos), Jsonb(mongo_simulado['genomica']), Jsonb(mongo_simulado['imagen']))
+    cur.execute("CALL sp_evaluar_reglas_encuentro(%s, %s, %s, %s, %s, NULL, NULL)",
+                entradas + (version['id_version_regla'],))
     generadas = list(cur.fetchone()['p_generadas'])
     cur.execute("""
         SELECT t.*, u.codigo_ucum AS unidad FROM tmp_evidencia t LEFT JOIN unidad u ON t.id_unidad = u.id_unidad
@@ -418,7 +421,7 @@ def simular(cur, version, form):
 
     # 2) Opcional: el resto de las reglas activas, para ver qué más diría el copiloto con estos datos
     if form.get('incluir_activas'):
-        cur.execute("CALL sp_evaluar_reglas_encuentro(%s, %s, NULL, NULL, NULL)", (id_encuentro, Jsonb(signos)))
+        cur.execute("CALL sp_evaluar_reglas_encuentro(%s, %s, %s, %s, NULL, NULL, NULL)", entradas)
         generadas += [i for i in cur.fetchone()['p_generadas'] if i not in generadas]
 
     recomendaciones = []
@@ -432,9 +435,42 @@ def simular(cur, version, form):
             'se_cumple': any(r['es_la_probada'] for r in recomendaciones)}
 
 
-def _crear_dato_codigo(cur, c, id_paciente, id_encuentro, id_medico):
-    """Registro ficticio que cumple «existe» para la variable y el código. Devuelve su descripción o None."""
+def _crear_dato_codigo(cur, c, id_paciente, id_encuentro, id_medico, mongo_simulado):
+    """Registro ficticio que cumple «existe» para la variable y el código. Devuelve su descripción o None.
+    Para genómica e imagen crea la referencia en PostgreSQL y agrega a mongo_simulado lo que sería el documento."""
     codigo = c['codigo'] + '%'
+    if c['fuente'] == 'variante':
+        gen, _, detalle = c['codigo'].partition(':')
+        cur.execute("""INSERT INTO estudio_genomico (id_paciente, laboratorio, tipo_estudio, fecha_estudio, mongo_variantes_id)
+                       VALUES (%s, 'Escenario simulado', 'panel', CURRENT_DATE, fn_nuevo_object_id())
+                       RETURNING id_estudio_genomico, mongo_variantes_id""", (id_paciente,))
+        g = cur.fetchone()
+        marcador = detalle or 'variante simulada'
+        mongo_simulado['genomica'].append({'id_estudio_genomico': g['id_estudio_genomico'],
+                                           'mongo_variantes_id': g['mongo_variantes_id'], 'gen': gen.upper(),
+                                           'marcador': marcador, 'genotipo': detalle or None,
+                                           'descripcion': 'Escenario simulado', 'relevancia': 'riesgo'})
+        return f"variante de riesgo en {gen.upper()}" + (f" ({detalle})" if detalle else '')
+    if c['fuente'] == 'imagen':
+        cur.execute("SELECT codigo_cie10, descripcion FROM catalogo_cie10 WHERE codigo_cie10 LIKE %s ORDER BY 1 LIMIT 1",
+                    (codigo,))
+        cie = cur.fetchone()
+        if not cie:
+            return None
+        cur.execute("""INSERT INTO orden_medica (id_encuentro, id_medico, prioridad) VALUES (%s, %s, 'rutina')
+                       RETURNING id_orden""", (id_encuentro, id_medico))
+        id_orden = cur.fetchone()['id_orden']
+        cur.execute("""INSERT INTO detalle_orden (id_orden, id_prueba, estado)
+                       SELECT %s, id_prueba, 'reportada' FROM prueba WHERE tipo = 'imagen' ORDER BY id_prueba LIMIT 1
+                       RETURNING id_detalle""", (id_orden,))
+        cur.execute("""INSERT INTO estudio_imagen (id_detalle, uri_pacs, conclusion, mongo_metadatos_id, fecha_estudio)
+                       VALUES (%s, 'pacs://simulacion/estudio', 'Escenario simulado', fn_nuevo_object_id(),
+                               LOCALTIMESTAMP - INTERVAL '30 minutes')
+                       RETURNING id_estudio, mongo_metadatos_id""", (cur.fetchone()['id_detalle'],))
+        ei = cur.fetchone()
+        mongo_simulado['imagen'].append({'id_estudio': ei['id_estudio'], 'mongo_metadatos_id': ei['mongo_metadatos_id'],
+                                         'codigo': cie['codigo_cie10'], 'descripcion': cie['descripcion']})
+        return f"hallazgo {cie['codigo_cie10']} {cie['descripcion']}"
     if c['fuente'] in ('diagnostico', 'antecedente'):
         cur.execute("SELECT codigo_cie10, descripcion FROM catalogo_cie10 WHERE codigo_cie10 LIKE %s ORDER BY 1 LIMIT 1",
                     (codigo,))

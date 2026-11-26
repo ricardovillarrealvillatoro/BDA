@@ -140,3 +140,14 @@ def apagar_mongo(mdb, monkeypatch):
 def navegador(app, bd):
     """Fábrica de navegadores, para probar con varios usuarios en la misma prueba."""
     return lambda: Navegador(app, bd)
+
+
+@pytest.fixture
+def consulta_nueva(bd):
+    """Consulta abierta nueva de helen.rostova (id 4) con uno de sus pacientes que no tiene otra abierta.
+    Así las pruebas no dependen de lo que ya tenga la consulta 85 en la base local (series, recomendaciones)."""
+    paciente = bd.execute("""SELECT id_paciente FROM encuentro WHERE id_medico = 4 GROUP BY id_paciente
+                             HAVING bool_and(estado <> 'abierto') ORDER BY id_paciente LIMIT 1""").fetchone()['id_paciente']
+    return bd.execute("""INSERT INTO encuentro (id_paciente, id_medico, tipo, motivo, fecha_inicio)
+                         VALUES (%s, 4, 'consulta', 'Consulta de la prueba automatizada', LOCALTIMESTAMP - INTERVAL '1 hour')
+                         RETURNING id_encuentro""", (paciente,)).fetchone()['id_encuentro']

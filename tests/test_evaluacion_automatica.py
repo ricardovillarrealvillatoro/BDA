@@ -4,13 +4,13 @@ from bson import ObjectId
 from tests.test_motor import evidencia, nuevas, orden_con_resultados, tope
 
 
-def test_signo_vital_dispara_el_motor_y_muestra_el_resultado(nav, bd, mdb):
+def test_signo_vital_dispara_el_motor_y_muestra_el_resultado(nav, bd, mdb, consulta_nueva):
     nav.login('helen.rostova')
     inicio = tope(bd)
-    r = nav.registrar_signo(85, 'SPO2', '86')
+    r = nav.registrar_signo(consulta_nueva, 'SPO2', '86')
     assert nuevas(bd, inicio, 'RC-03') == []  # falta la presión alta: la regla no se cumple
 
-    r = nav.registrar_signo(85, 'PAS', '150')
+    r = nav.registrar_signo(consulta_nueva, 'PAS', '150')
     [rec] = nuevas(bd, inicio, 'RC-03')
     assert any(f"#{rec['id_recomendacion']}" in m for m in nav.flashes(r))
 
@@ -84,11 +84,11 @@ def test_la_pantalla_de_evaluacion_solo_muestra_recomendaciones_de_su_consulta(n
     assert 'Recomendación #5' not in pagina and 'No hay recomendaciones que mostrar' in pagina
 
 
-def test_decidir_desde_el_detalle_regresa_al_detalle(nav, bd):
+def test_decidir_desde_el_detalle_regresa_al_detalle(nav, bd, consulta_nueva):
     nav.login('helen.rostova')
-    nav.registrar_signo(85, 'SPO2', '86')
+    nav.registrar_signo(consulta_nueva, 'SPO2', '86')
     inicio = tope(bd)
-    nav.registrar_signo(85, 'PAS', '150')
+    nav.registrar_signo(consulta_nueva, 'PAS', '150')
     [rec] = nuevas(bd, inicio, 'RC-03')
     r = nav.post(f"/consultas/recomendacion/{rec['id_recomendacion']}/decidir", tipo='rechazada', volver='recomendacion',
                  justificacion='La saturación se recuperó al reposicionar el sensor.')

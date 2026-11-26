@@ -93,11 +93,15 @@ $$;
 -- Evalúa una condición atómica sobre el contexto clínico del paciente de la consulta.
 -- Devuelve si se cumple, el dato usado (valor, unidad, fecha y registro de origen) y si es crítico.
 -- Sin dato, la condición no se cumple (salvo el operador no_existe).
+-- Fuentes que viven en MongoDB (las carga sp_evaluar_reglas_encuentro en tablas temporales):
+--   signo_vital -> tmp_signos, variante -> tmp_variantes, imagen -> tmp_hallazgos.
 -- ---------------------------------------------------------------------
+-- Las columnas que devuelve cambiaron (estudios de imagen y genómicos): se borra la versión anterior
+DROP FUNCTION IF EXISTS fn_evaluar_condicion(BIGINT, BIGINT);
 CREATE OR REPLACE FUNCTION fn_evaluar_condicion(p_id_encuentro BIGINT, p_id_condicion BIGINT)
 RETURNS TABLE (cumplida BOOLEAN, valor_observado TEXT, id_unidad BIGINT, fecha_dato TIMESTAMP, critico BOOLEAN,
                id_resultado BIGINT, id_diagnostico BIGINT, id_antecedente BIGINT, id_alergia BIGINT,
-               id_prescripcion BIGINT, id_serie BIGINT)
+               id_prescripcion BIGINT, id_serie BIGINT, id_estudio_genomico BIGINT, id_estudio_imagen BIGINT)
 LANGUAGE plpgsql VOLATILE AS $$
 #variable_conflict use_column
 DECLARE
@@ -242,14 +246,40 @@ BEGIN
         LIMIT 1;
         id_alergia := reg.id;
 
+    ELSIF v.fuente = 'variante' THEN
+        -- Marcador genómico de riesgo del paciente (tmp_variantes, desde MongoDB). El código es el gen
+        -- («CYP2C9») o el gen y un detalle de la variante o el genotipo («VKORC1:A», «CYP2C9:*3»).
+        SELECT t.id_estudio_genomico AS id,
+               t.gen || ' ' || t.marcador || COALESCE(' ' || NULLIF(t.genotipo, t.marcador), '')
+                   || COALESCE(' · ' || t.descripcion, '') AS txt,
+               t.fecha AS f
+        INTO reg
+        FROM tmp_variantes t
+        WHERE t.relevancia = 'riesgo'
+          AND t.gen = upper(split_part(c.valor_codigo, ':', 1))
+          AND (position(':' IN c.valor_codigo) = 0
+               OR (t.marcador || ' ' || COALESCE(t.genotipo, '')) ILIKE '%' || split_part(c.valor_codigo, ':', 2) || '%')
+          AND t.fecha BETWEEN v_desde AND v_ref
+        ORDER BY t.fecha DESC LIMIT 1;
+        id_estudio_genomico := reg.id;
+
+    ELSIF v.fuente = 'imagen' THEN
+        -- Hallazgo codificado (CIE-10, prefijo) en un estudio de imagen del paciente (tmp_hallazgos, desde MongoDB)
+        SELECT t.id_estudio AS id, t.codigo || ' ' || COALESCE(t.descripcion, '') || COALESCE(' (' || t.prueba || ')', '') AS txt,
+               t.fecha AS f
+        INTO reg
+        FROM tmp_hallazgos t
+        WHERE t.codigo LIKE c.valor_codigo || '%' AND t.fecha BETWEEN v_desde AND v_ref + INTERVAL '5 minutes'
+        ORDER BY t.fecha DESC LIMIT 1;
+        id_estudio_imagen := reg.id;
+
     ELSE
-        -- variante / imagen: todavía no hay variables clínicas de estas fuentes
         cumplida := (v_op = 'no_existe');
         RETURN NEXT;
         RETURN;
     END IF;
 
-    -- Fuentes de código (diagnóstico, antecedente, medicamento, alergia): existe / no existe
+    -- Fuentes de código (diagnóstico, antecedente, medicamento, alergia, variante, imagen): existe / no existe
     IF reg.id IS NOT NULL THEN
         valor_observado := left(reg.txt, 100);
         fecha_dato := reg.f;
@@ -278,9 +308,11 @@ BEGIN
     FOR cond IN SELECT id_condicion FROM condicion_regla WHERE id_grupo = p_id_grupo ORDER BY orden LOOP
         SELECT * INTO ev FROM fn_evaluar_condicion(p_id_encuentro, cond.id_condicion);
         INSERT INTO tmp_evidencia (id_condicion, cumplida, valor_observado, id_unidad, fecha_dato, critico,
-                                   id_resultado, id_diagnostico, id_antecedente, id_alergia, id_prescripcion, id_serie)
+                                   id_resultado, id_diagnostico, id_antecedente, id_alergia, id_prescripcion, id_serie,
+                                   id_estudio_genomico, id_estudio_imagen)
         VALUES (cond.id_condicion, ev.cumplida, ev.valor_observado, ev.id_unidad, ev.fecha_dato, ev.critico,
-                ev.id_resultado, ev.id_diagnostico, ev.id_antecedente, ev.id_alergia, ev.id_prescripcion, ev.id_serie);
+                ev.id_resultado, ev.id_diagnostico, ev.id_antecedente, ev.id_alergia, ev.id_prescripcion, ev.id_serie,
+                ev.id_estudio_genomico, ev.id_estudio_imagen);
         v_total := v_total + 1;
         IF ev.cumplida THEN
             v_ok := v_ok + 1;
@@ -351,6 +383,11 @@ BEGIN
         IF v.fuente IN ('diagnostico', 'antecedente')
            AND NOT EXISTS (SELECT 1 FROM catalogo_cie10 WHERE codigo_cie10 LIKE trim(p_codigo) || '%') THEN
             p := p || format('El código CIE-10 «%s» no coincide con ningún diagnóstico del catálogo.', p_codigo);
+        ELSIF v.fuente = 'imagen'
+           AND NOT EXISTS (SELECT 1 FROM catalogo_cie10 WHERE codigo_cie10 LIKE trim(p_codigo) || '%') THEN
+            p := p || format('El código de hallazgo «%s» no coincide con ningún código CIE-10 del catálogo.', p_codigo);
+        ELSIF v.fuente = 'variante' AND upper(trim(p_codigo)) !~ '^[A-Z0-9-]+(:.+)?$' THEN
+            p := p || format('El código «%s» debe ser un gen (CYP2C9) o gen:detalle (VKORC1:A).', p_codigo);
         ELSIF v.fuente IN ('medicamento', 'alergia')
            AND NOT EXISTS (SELECT 1 FROM principio_activo WHERE codigo_atc LIKE trim(p_codigo) || '%') THEN
             p := p || format('El código ATC «%s» no coincide con ningún principio activo del catálogo.', p_codigo);

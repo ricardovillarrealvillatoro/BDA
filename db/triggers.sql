@@ -183,7 +183,10 @@ BEGIN
          WHERE p.id_prescripcion = NEW.id_prescripcion),
         (SELECT e.id_paciente FROM serie_signos_ref s JOIN encuentro e ON s.id_encuentro = e.id_encuentro
          WHERE s.id_serie = NEW.id_serie),
-        (SELECT g.id_paciente FROM estudio_genomico g WHERE g.id_estudio_genomico = NEW.id_estudio_genomico));
+        (SELECT g.id_paciente FROM estudio_genomico g WHERE g.id_estudio_genomico = NEW.id_estudio_genomico),
+        (SELECT e.id_paciente FROM estudio_imagen ei JOIN detalle_orden d ON ei.id_detalle = d.id_detalle
+           JOIN orden_medica o ON d.id_orden = o.id_orden JOIN encuentro e ON o.id_encuentro = e.id_encuentro
+         WHERE ei.id_estudio = NEW.id_estudio_imagen));
 
     IF v_paciente_dato IS NOT NULL AND v_paciente_dato <> v_paciente THEN
         RAISE EXCEPTION 'La evidencia apunta a un dato de otro paciente.';

@@ -61,13 +61,14 @@ def test_desarrollo_permite_http(nav):
 # Autorización por paciente
 # ---------------------------------------------------------------------------------------------
 def test_medico_solo_abre_expedientes_de_sus_pacientes(nav, bd):
+    tope = bd.execute("SELECT COALESCE(max(id_acceso), 0) AS n FROM bitacora_acceso").fetchone()['n']
     nav.login('helen.rostova')
     assert nav.get('/pacientes/1').status_code == 200       # su paciente
     assert nav.get('/pacientes/13').status_code == 403      # paciente de jorge.salinas
     assert nav.get('/pacientes/13/editar').status_code == 403
     assert nav.get('/pacientes/999999').status_code == 404
 
-    denegados = accesos(bd, id_paciente=13, id_usuario=4)
+    denegados = [a for a in accesos(bd, id_paciente=13, id_usuario=4) if a['id_acceso'] > tope]
     assert [(a['recurso'], a['permitido']) for a in denegados] == [('edicion', False), ('expediente', False)]
     assert all(str(a['ip']) == '10.0.0.7' for a in denegados)
     permitido = accesos(bd, id_paciente=1, id_usuario=4)[0]

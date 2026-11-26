@@ -6,7 +6,7 @@
 {% endblock %}
 {% block content %}
 <section class="card">
-  <p>El copiloto evaluó las reglas activas con los datos actuales de la consulta (PostgreSQL y signos vitales de MongoDB).
+  <p>El copiloto evaluó las reglas activas con los datos actuales del paciente: PostgreSQL (laboratorio, diagnósticos, antecedentes, medicamentos, alergias) y MongoDB (signos vitales, genómica e imagen).
     {% set nuevas = recs|selectattr('es_nueva')|list %}
     {% if nuevas %}Generó <b>{{ nuevas|length }}</b> recomendación(es) nueva(s){% endif %}{% if recs|length > nuevas|length %}{{ ' y' if nuevas else '' }} elevó la prioridad de <b>{{ recs|length - nuevas|length }}</b> pendiente(s){% endif %}.</p>
   <p class="small muted">Cada recomendación es una sugerencia simulada: el médico decide si la acepta, la modifica o la rechaza.</p>

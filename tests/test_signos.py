@@ -2,6 +2,7 @@
 import html
 import json
 import re
+from datetime import timedelta
 
 from bson import ObjectId
 
@@ -36,20 +37,20 @@ def test_captura_en_serie_existente(nav, bd, mdb):
     assert str(aud['ip']) == '10.0.0.7' and aud['id_usuario'] is not None
 
 
-def test_captura_crea_serie_y_conserva_dispositivo_por_medicion(nav, bd, mdb):
+def test_captura_crea_serie_y_conserva_dispositivo_por_medicion(nav, bd, mdb, consulta_nueva):
     nav.login('helen.rostova')
-    bd.execute("""DELETE FROM serie_signos_ref WHERE id_encuentro = 85
-                  AND id_tipo_signo = (SELECT id_tipo_signo FROM tipo_signo_vital WHERE codigo = 'FR')""")
-    nav.registrar_signo(85, 'FR', '24', '2026-10-17T14:30')
-    nav.registrar_signo(85, 'FR', '22', '2026-10-17T14:40', dispositivo='Monitor <b>X</b>')
+    inicio = bd.execute("SELECT fecha_inicio FROM encuentro WHERE id_encuentro = %s", (consulta_nueva,)).fetchone()['fecha_inicio']
+    t1, t2 = inicio + timedelta(minutes=10), inicio + timedelta(minutes=20)
+    nav.registrar_signo(consulta_nueva, 'FR', '24', t1.strftime('%Y-%m-%dT%H:%M'))
+    nav.registrar_signo(consulta_nueva, 'FR', '22', t2.strftime('%Y-%m-%dT%H:%M'), dispositivo='Monitor <b>X</b>')
 
-    s = serie(bd, 85, 'FR')
+    s = serie(bd, consulta_nueva, 'FR')
     doc = mdb.series_signos.find_one({'_id': ObjectId(s['mongo_serie_id'])})
-    assert doc['id_serie'] == s['id_serie'] and str(s['fecha_inicio']) == '2026-10-17 14:30:00'
+    assert doc['id_serie'] == s['id_serie'] and s['fecha_inicio'] == t1.replace(second=0, microsecond=0)
     assert s['dispositivo'] == doc['dispositivo'] == 'Oxímetro de pulso'  # el primero registrado
     assert [m['dispositivo'] for m in doc['mediciones']] == ['Oxímetro de pulso', 'Monitor <b>X</b>']
 
-    r = nav.get('/consultas/85')
+    r = nav.get(f'/consultas/{consulta_nueva}')
     fr = next(d for d in datos_grafica(r) if d['codigo'] == 'FR')
     assert [p[3] for p in fr['puntos']] == ['Oxímetro de pulso', 'Monitor <b>X</b>']
     assert '<b>X</b>' not in r.get_data(as_text=True)  # llega escapado
@@ -78,14 +79,12 @@ def test_permisos_y_consulta_cerrada(nav, navegador):
     assert auditor.registrar_signo(85, 'FC', '80').status_code == 403
 
 
-def test_mongo_caido_no_deja_nada_en_postgres(nav, bd, apagar_mongo):
+def test_mongo_caido_no_deja_nada_en_postgres(nav, bd, apagar_mongo, consulta_nueva):
     nav.login('helen.rostova')
-    bd.execute("""DELETE FROM serie_signos_ref WHERE id_encuentro = 85
-                  AND id_tipo_signo = (SELECT id_tipo_signo FROM tipo_signo_vital WHERE codigo = 'PAS')""")
     antes = bd.execute("SELECT count(*) AS n FROM auditoria WHERE tabla = 'SIGNO_VITAL'").fetchone()['n']
     apagar_mongo()
-    assert any('MongoDB no está disponible' in m for m in nav.flashes(nav.registrar_signo(85, 'PAS', '150')))
-    assert serie(bd, 85, 'PAS') is None
+    assert any('MongoDB no está disponible' in m for m in nav.flashes(nav.registrar_signo(consulta_nueva, 'PAS', '150')))
+    assert serie(bd, consulta_nueva, 'PAS') is None
     assert bd.execute("SELECT count(*) AS n FROM auditoria WHERE tabla = 'SIGNO_VITAL'").fetchone()['n'] == antes
     r = nav.get('/consultas/85')
     assert r.status_code == 200 and 'No se pudo leer MongoDB' in r.get_data(as_text=True)

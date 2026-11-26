@@ -48,16 +48,17 @@ def test_filtros_por_medico_regla_y_fechas(bd):
     assert list(vacio) == [('total', 'total')] and vacio[('total', 'total')]['recomendaciones'] == 0
 
 
-def test_la_concordancia_cambia_al_decidir(nav, bd):
+def test_la_concordancia_cambia_al_decidir(nav, bd, consulta_nueva):
     antes = indicadores(bd, medico=4)[('total', 'total')]
     nav.login('helen.rostova')
     inicio = tope(bd)
-    nav.registrar_signo(85, 'SPO2', '86')
-    nav.registrar_signo(85, 'PAS', '150')
+    nav.registrar_signo(consulta_nueva, 'SPO2', '86')
+    nav.registrar_signo(consulta_nueva, 'PAS', '150')
     [rec] = nuevas(bd, inicio, 'RC-03')
+    n = len(nuevas(bd, inicio))  # con los datos del paciente pueden dispararse también otras reglas
     pendiente = indicadores(bd, medico=4)[('total', 'total')]
-    assert pendiente['recomendaciones'] == antes['recomendaciones'] + 1
-    assert pendiente['pendientes'] == antes['pendientes'] + 1
+    assert pendiente['recomendaciones'] == antes['recomendaciones'] + n
+    assert pendiente['pendientes'] == antes['pendientes'] + n
 
     nav.post(f"/consultas/recomendacion/{rec['id_recomendacion']}/decidir", tipo='rechazada',
              justificacion='Lectura falsa por mala perfusión distal.')

@@ -41,15 +41,15 @@ def orden_con_resultados(nav, bd, id_encuentro, resultados):
         assert any('Resultado registrado' in m for m in nav.flashes(r)), nav.flashes(r)
 
 
-def test_signos_vitales_generan_recomendacion_con_evidencia_y_explicacion(nav, bd, mdb):
+def test_signos_vitales_generan_recomendacion_con_evidencia_y_explicacion(nav, bd, mdb, consulta_nueva):
     nav.login('helen.rostova')
     inicio = tope(bd)
-    nav.registrar_signo(85, 'SPO2', '86')
-    r = nav.registrar_signo(85, 'PAS', '150')  # la captura evalúa las reglas automáticamente
+    nav.registrar_signo(consulta_nueva, 'SPO2', '86')
+    r = nav.registrar_signo(consulta_nueva, 'PAS', '150')  # la captura evalúa las reglas automáticamente
     assert any('recomendación(es) nueva(s)' in m for m in nav.flashes(r))
 
     [rec] = nuevas(bd, inicio, 'RC-03')
-    assert rec['id_encuentro'] == 85 and rec['numero_version'] == 1
+    assert rec['id_encuentro'] == consulta_nueva and rec['numero_version'] == 1
     assert rec['prioridad_base'] == 'alta' and rec['prioridad_asignada'] == 'critica'  # SpO2 86 < crítico 88
 
     ev = evidencia(bd, rec['id_recomendacion'])
@@ -71,36 +71,36 @@ def test_signos_vitales_generan_recomendacion_con_evidencia_y_explicacion(nav, b
                      (str(rec['id_recomendacion']),)).fetchone()
     assert aud['username'] == 'helen.rostova'
 
-    cuerpo = nav.get('/consultas/85').get_data(as_text=True)
+    cuerpo = nav.get(f'/consultas/{consulta_nueva}').get_data(as_text=True)
     assert f"explicaciones/{rec['mongo_explicacion_id']}" in cuerpo
 
 
-def test_no_duplica_una_recomendacion_pendiente(nav, bd):
+def test_no_duplica_una_recomendacion_pendiente(nav, bd, consulta_nueva):
     nav.login('helen.rostova')
     inicio = tope(bd)
-    nav.registrar_signo(85, 'SPO2', '86')
-    nav.registrar_signo(85, 'PAS', '150')
-    nav.registrar_signo(85, 'PAS', '155')       # otra captura: vuelve a evaluar
-    r = nav.post('/consultas/85/evaluar')       # y la evaluación manual tampoco duplica
+    nav.registrar_signo(consulta_nueva, 'SPO2', '86')
+    nav.registrar_signo(consulta_nueva, 'PAS', '150')
+    nav.registrar_signo(consulta_nueva, 'PAS', '155')       # otra captura: vuelve a evaluar
+    r = nav.post(f'/consultas/{consulta_nueva}/evaluar')       # y la evaluación manual tampoco duplica
     assert any('no hay recomendaciones nuevas' in m for m in nav.flashes(r))
     assert len(nuevas(bd, inicio, 'RC-03')) == 1
 
 
-def test_tras_la_decision_solo_se_repite_con_datos_nuevos(nav, bd):
+def test_tras_la_decision_solo_se_repite_con_datos_nuevos(nav, bd, consulta_nueva):
     nav.login('helen.rostova')
     inicio = tope(bd)
-    nav.registrar_signo(85, 'SPO2', '86')
-    nav.registrar_signo(85, 'PAS', '150')
+    nav.registrar_signo(consulta_nueva, 'SPO2', '86')
+    nav.registrar_signo(consulta_nueva, 'PAS', '150')
     [rec] = nuevas(bd, inicio, 'RC-03')
     nav.post(f"/consultas/recomendacion/{rec['id_recomendacion']}/decidir", tipo='aceptada',
              justificacion='Se coloca oxígeno suplementario y se revalora.')
 
-    nav.post('/consultas/85/evaluar')
+    nav.post(f'/consultas/{consulta_nueva}/evaluar')
     assert len(nuevas(bd, inicio, 'RC-03')) == 1  # mismos datos: no se repite
 
     # Una medición posterior a la decisión vuelve a disparar la regla
     despues = (datetime.now() + timedelta(minutes=2)).strftime('%Y-%m-%dT%H:%M')
-    nav.registrar_signo(85, 'SPO2', '85', despues)
+    nav.registrar_signo(consulta_nueva, 'SPO2', '85', despues)
     assert len(nuevas(bd, inicio, 'RC-03')) == 2
 
 
@@ -166,13 +166,13 @@ def test_auditor_no_puede_evaluar(navegador):
     assert 'Evaluar reglas' not in auditor.get('/consultas/85').get_data(as_text=True)
 
 
-def test_mongo_caido_revierte_la_evaluacion(nav, bd, apagar_mongo):
+def test_mongo_caido_revierte_la_evaluacion(nav, bd, apagar_mongo, consulta_nueva):
     nav.login('helen.rostova')
-    nav.registrar_signo(85, 'SPO2', '86')
-    nav.registrar_signo(85, 'PAS', '150')
+    nav.registrar_signo(consulta_nueva, 'SPO2', '86')
+    nav.registrar_signo(consulta_nueva, 'PAS', '150')
     inicio = tope(bd)
     apagar_mongo()
-    r = nav.post('/consultas/85/evaluar')
+    r = nav.post(f'/consultas/{consulta_nueva}/evaluar')
     assert any('MongoDB no está disponible' in m for m in nav.flashes(r))
     assert nuevas(bd, inicio) == []
 

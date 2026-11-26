@@ -89,15 +89,23 @@ def test_registrar_estudio_genomico(nav, bd, mdb):
     assert any('Revise las variantes' in m for m in nav.flashes(r))
 
     r = nav.post(f"/estudios/genomica/{d['id_detalle']}", tipo_estudio='farmacogenomica', laboratorio='GenLab ficticio',
-                 variantes='cyp2c9 | rs1057910 | A/C | Metabolizador intermedio\n\nVKORC1 | c.-1639G>A | G/A')
-    assert any('2 variante(s)' in m for m in nav.flashes(r))
+                 variantes='cyp2c9 | rs1057910 | A/C | Metabolizador intermedio\n\nVKORC1 | c.-1639G>A | G/A\n'
+                           'LDLR | c.1775G>A | heterocigota | Hallazgo familiar | normal')
+    assert any('3 variante(s)' in m for m in nav.flashes(r))
     est = bd.execute("SELECT * FROM estudio_genomico WHERE id_detalle = %s", (d['id_detalle'],)).fetchone()
     assert est['id_paciente'] == 1 and est['tipo_estudio'] == 'farmacogenomica'
     doc = mdb.variantes_genomicas.find_one({'_id': ObjectId(est['mongo_variantes_id'])})
     assert doc['id_estudio_genomico'] == est['id_estudio_genomico'] and doc['sintetico']
+    # La relevancia se deduce de la interpretación o se toma de la quinta columna
     assert doc['variantes'] == [
-        {'gen': 'CYP2C9', 'genotipo': 'A/C', 'rsid': 'rs1057910', 'interpretacion': 'Metabolizador intermedio'},
-        {'gen': 'VKORC1', 'genotipo': 'G/A', 'hgvs_c': 'c.-1639G>A'}]
+        {'gen': 'CYP2C9', 'genotipo': 'A/C', 'rsid': 'rs1057910', 'interpretacion': 'Metabolizador intermedio',
+         'relevancia': 'riesgo'},
+        {'gen': 'VKORC1', 'genotipo': 'G/A', 'hgvs_c': 'c.-1639G>A', 'relevancia': 'incierta'},
+        {'gen': 'LDLR', 'genotipo': 'heterocigota', 'hgvs_c': 'c.1775G>A', 'interpretacion': 'Hallazgo familiar',
+         'relevancia': 'normal'}]
+    r = nav.post(f"/estudios/genomica/{d['id_detalle']}", tipo_estudio='panel', laboratorio='X',
+                 variantes='APOB | c.1A>G | G/A | x | dudosa')
+    assert any('ya fue registrado' in m or 'riesgo, normal o incierta' in m for m in nav.flashes(r))
     assert 'VKORC1' in nav.get('/pacientes/1').get_data(as_text=True)
 
 

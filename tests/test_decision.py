@@ -6,12 +6,12 @@ from tests.test_motor import nuevas, tope
 
 
 @pytest.fixture
-def recomendacion(nav, bd):
-    """Recomendación RC-03 recién generada en la consulta 85 (de helen.rostova), pendiente de decisión."""
+def recomendacion(nav, bd, consulta_nueva):
+    """Recomendación RC-03 recién generada en una consulta nueva de helen.rostova, pendiente de decisión."""
     nav.login('helen.rostova')
     inicio = tope(bd)
-    nav.registrar_signo(85, 'SPO2', '86')
-    nav.registrar_signo(85, 'PAS', '150')
+    nav.registrar_signo(consulta_nueva, 'SPO2', '86')
+    nav.registrar_signo(consulta_nueva, 'PAS', '150')
     [rec] = nuevas(bd, inicio, 'RC-03')
     return rec['id_recomendacion']
 
@@ -105,7 +105,9 @@ def test_validaciones_en_el_procedimiento(bd, recomendacion, medico, tipo, justi
 
 
 def test_consulta_cerrada(bd, recomendacion):
-    bd.execute("UPDATE encuentro SET estado = 'cerrado', fecha_fin = now() WHERE id_encuentro = 85")
+    bd.execute("""UPDATE encuentro SET estado = 'cerrado', fecha_fin = now()
+                  WHERE id_encuentro = (SELECT id_encuentro FROM recomendacion WHERE id_recomendacion = %s)""",
+               (recomendacion,))
     with pytest.raises(psycopg.Error, match='ya no está abierta'):
         with bd.transaction():
             bd.execute("CALL sp_registrar_decision_medica(%s, 4, 'aceptada', 'Justificación suficiente.', NULL)",

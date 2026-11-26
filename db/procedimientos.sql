@@ -580,13 +580,24 @@ $$;
 --   * Prioridad: la base de la versión; sube un nivel si algún dato que cumplió es crítico.
 --   * Pendiente de la misma versión en la consulta: no se duplica; solo puede subir su prioridad.
 --   * Ya decidida: solo se genera otra si hay datos posteriores a la última decisión.
--- p_signos: mediciones de signos vitales de la consulta leídas de MongoDB por Flask,
---   [{"id_serie": 1, "mongo_serie_id": "...", "id_tipo_signo": 1, "t": "2026-10-17T14:05:00", "v": 96}, ...]
+-- Datos de MongoDB que Flask lee y manda como JSONB (solo se aceptan los que pertenecen a esta consulta o
+-- a su paciente y coinciden con el ObjectId registrado en PostgreSQL):
+--   p_signos:   mediciones de signos vitales de la consulta
+--     [{"id_serie": 1, "mongo_serie_id": "...", "id_tipo_signo": 1, "t": "2026-10-17T14:05:00", "v": 96}, ...]
+--   p_genomica: marcadores de los estudios genómicos del paciente, ya normalizados
+--     [{"id_estudio_genomico": 4, "mongo_variantes_id": "...", "gen": "CYP2C9", "marcador": "*2/*3",
+--       "genotipo": "*2/*3", "relevancia": "riesgo", "descripcion": "Metabolizador lento", "fecha": "..."}, ...]
+--   p_imagen:   hallazgos codificados (CIE-10) de los estudios de imagen del paciente
+--     [{"id_estudio": 13, "mongo_metadatos_id": "...", "codigo": "R91", "descripcion": "...", "fecha": "..."}, ...]
 -- Devuelve los ids de las recomendaciones generadas y de las pendientes cuya prioridad subió.
--- La evidencia de signos vitales lleva mongo_doc_id: Flask crea ese documento en la colección evidencias.
+-- La evidencia que viene de MongoDB lleva mongo_doc_id: Flask crea ese documento en la colección evidencias.
+-- La firma cambió (genómica e imagen): se borra la versión anterior antes de crearla
+DROP PROCEDURE IF EXISTS sp_evaluar_reglas_encuentro(BIGINT, JSONB, BIGINT, BIGINT[], BIGINT[]);
 CREATE OR REPLACE PROCEDURE sp_evaluar_reglas_encuentro(
     IN p_id_encuentro BIGINT,
     IN p_signos JSONB DEFAULT '[]',
+    IN p_genomica JSONB DEFAULT '[]',
+    IN p_imagen JSONB DEFAULT '[]',
     IN p_id_version_regla BIGINT DEFAULT NULL,
     INOUT p_generadas BIGINT[] DEFAULT NULL,
     INOUT p_actualizadas BIGINT[] DEFAULT NULL
@@ -617,14 +628,27 @@ BEGIN
             id_serie BIGINT, mongo_serie_id CHAR(24), id_tipo_signo BIGINT, t TIMESTAMP, v NUMERIC
         ) ON COMMIT DROP;
     END IF;
+    IF to_regclass('pg_temp.tmp_variantes') IS NULL THEN
+        CREATE TEMP TABLE tmp_variantes (
+            id_estudio_genomico BIGINT, mongo_variantes_id CHAR(24), gen TEXT, marcador TEXT, genotipo TEXT,
+            relevancia TEXT, descripcion TEXT, fecha TIMESTAMP
+        ) ON COMMIT DROP;
+    END IF;
+    IF to_regclass('pg_temp.tmp_hallazgos') IS NULL THEN
+        CREATE TEMP TABLE tmp_hallazgos (
+            id_estudio BIGINT, mongo_metadatos_id CHAR(24), codigo TEXT, descripcion TEXT, prueba TEXT, fecha TIMESTAMP
+        ) ON COMMIT DROP;
+    END IF;
     IF to_regclass('pg_temp.tmp_evidencia') IS NULL THEN
         CREATE TEMP TABLE tmp_evidencia (
             id_condicion BIGINT, cumplida BOOLEAN, valor_observado TEXT, id_unidad BIGINT, fecha_dato TIMESTAMP,
             critico BOOLEAN, id_resultado BIGINT, id_diagnostico BIGINT, id_antecedente BIGINT, id_alergia BIGINT,
-            id_prescripcion BIGINT, id_serie BIGINT
+            id_prescripcion BIGINT, id_serie BIGINT, id_estudio_genomico BIGINT, id_estudio_imagen BIGINT
         ) ON COMMIT DROP;
     END IF;
     TRUNCATE tmp_signos;
+    TRUNCATE tmp_variantes;
+    TRUNCATE tmp_hallazgos;
 
     -- Solo se aceptan mediciones de series que pertenecen a esta consulta y con su mismo ObjectId
     INSERT INTO tmp_signos (id_serie, mongo_serie_id, id_tipo_signo, t, v)
@@ -633,6 +657,27 @@ BEGIN
     JOIN serie_signos_ref s ON s.id_serie = (m ->> 'id_serie')::BIGINT
                            AND s.mongo_serie_id = m ->> 'mongo_serie_id'
                            AND s.id_encuentro = p_id_encuentro;
+
+    -- Marcadores genómicos: estudios del paciente de la consulta, con el mismo ObjectId que PostgreSQL
+    INSERT INTO tmp_variantes (id_estudio_genomico, mongo_variantes_id, gen, marcador, genotipo, relevancia, descripcion, fecha)
+    SELECT g.id_estudio_genomico, g.mongo_variantes_id, upper(m ->> 'gen'), m ->> 'marcador', m ->> 'genotipo',
+           m ->> 'relevancia', m ->> 'descripcion', g.fecha_estudio::TIMESTAMP
+    FROM jsonb_array_elements(COALESCE(p_genomica, '[]')) m
+    JOIN estudio_genomico g ON g.id_estudio_genomico = (m ->> 'id_estudio_genomico')::BIGINT
+                           AND g.mongo_variantes_id = m ->> 'mongo_variantes_id'
+    JOIN encuentro e ON e.id_paciente = g.id_paciente AND e.id_encuentro = p_id_encuentro;
+
+    -- Hallazgos de imagen: estudios del paciente de la consulta, con el mismo ObjectId que PostgreSQL
+    INSERT INTO tmp_hallazgos (id_estudio, mongo_metadatos_id, codigo, descripcion, prueba, fecha)
+    SELECT ei.id_estudio, ei.mongo_metadatos_id, upper(m ->> 'codigo'), m ->> 'descripcion', pr.nombre, ei.fecha_estudio
+    FROM jsonb_array_elements(COALESCE(p_imagen, '[]')) m
+    JOIN estudio_imagen ei ON ei.id_estudio = (m ->> 'id_estudio')::BIGINT
+                          AND ei.mongo_metadatos_id = m ->> 'mongo_metadatos_id'
+    JOIN detalle_orden d ON ei.id_detalle = d.id_detalle
+    JOIN prueba pr ON d.id_prueba = pr.id_prueba
+    JOIN orden_medica o ON d.id_orden = o.id_orden
+    JOIN encuentro eo ON o.id_encuentro = eo.id_encuentro
+    JOIN encuentro e ON e.id_paciente = eo.id_paciente AND e.id_encuentro = p_id_encuentro;
 
     FOR vr IN
         SELECT v.id_version_regla, v.prioridad_base, v.plantilla_texto
@@ -684,10 +729,11 @@ BEGIN
 
         INSERT INTO evidencia (id_recomendacion, id_condicion, cumplida, valor_observado, id_unidad, fecha_dato,
                                id_resultado, id_diagnostico, id_antecedente, id_alergia, id_prescripcion, id_serie,
-                               mongo_doc_id)
+                               id_estudio_genomico, id_estudio_imagen, mongo_doc_id)
         SELECT v_id_rec, id_condicion, cumplida, left(valor_observado, 100), id_unidad, fecha_dato,
                id_resultado, id_diagnostico, id_antecedente, id_alergia, id_prescripcion, id_serie,
-               CASE WHEN id_serie IS NOT NULL THEN fn_nuevo_object_id() END
+               id_estudio_genomico, id_estudio_imagen,
+               CASE WHEN num_nonnulls(id_serie, id_estudio_genomico, id_estudio_imagen) > 0 THEN fn_nuevo_object_id() END
         FROM tmp_evidencia;
 
         p_generadas := p_generadas || v_id_rec;

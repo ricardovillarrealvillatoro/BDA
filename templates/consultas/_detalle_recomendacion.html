@@ -20,8 +20,9 @@
       <h3 class="mini-title">Entrada</h3>
       {% if exp and exp.disparador %}
         <p>{{ exp.disparador.descripcion }}</p>
-        <p class="small muted">Evaluada el {{ exp.disparador.evaluado_en|fechahora }} ·
-          {{ exp.disparador.mediciones_signos }} mediciones de signos vitales leídas de MongoDB</p>
+        <p class="small muted">Evaluada el {{ exp.disparador.evaluado_en|fechahora }} · leído de MongoDB:
+          {{ exp.disparador.mediciones_signos }} mediciones de signos vitales{% if exp.disparador.marcadores_genomicos is defined %},
+          {{ exp.disparador.marcadores_genomicos }} marcadores genómicos y {{ exp.disparador.hallazgos_imagen }} hallazgos de imagen{% endif %}</p>
       {% elif exp and exp.origen == 'datos_prueba' %}
         <p class="muted">Recomendación de los datos de prueba: no se registró la entrada que la disparó.</p>
       {% else %}
@@ -70,8 +71,10 @@
           <td>{{ e.valor_observado or 'sin dato' }} {{ e.unidad|unidad }}{% if e.fecha_dato %}<br><span class="small muted">{{ e.fecha_dato|fechahora }}</span>{% endif %}</td>
           <td>{% if e.estado_dato %}{{ badge(e.estado_dato, ESTADO_RESULTADO[e.estado_dato]) }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td class="small">{% if e.origen %}<span class="mono">{{ e.origen[0] }} #{{ e.origen[1] }}</span>{% else %}<span class="muted">—</span>{% endif %}
-            {% if doc %}<br><span class="muted">MongoDB: {{ doc.datos|length }} medición(es) en la ventana
-              ({% for m in doc.datos[-4:] %}{{ m.v|num }}{{ ', ' if not loop.last }}{% endfor %})</span>{% endif %}</td>
+            {% if doc and doc.fuente == 'signo_vital' %}<br><span class="muted">MongoDB: {{ doc.datos|length }} medición(es) en la ventana
+              ({% for m in doc.datos[-4:] %}{{ m.v|num }}{{ ', ' if not loop.last }}{% endfor %})</span>
+            {% elif doc and doc.fuente == 'variante' %}<br><span class="muted">MongoDB: {% for m in doc.datos %}{{ m.gen }} {{ m.marcador }} ({{ m.relevancia }}){{ ', ' if not loop.last }}{% endfor %}</span>
+            {% elif doc and doc.fuente == 'imagen' %}<br><span class="muted">MongoDB: {% for h in doc.datos %}{{ h.codigo }}{{ ', ' if not loop.last }}{% endfor %} · {{ doc.uri_pacs }}</span>{% endif %}</td>
           <td>{% if e.cumplida %}<span class="ok" title="Cumple">✓</span>{% else %}<span class="no" title="No cumple">—</span>{% endif %}</td>
         </tr>
       {% endfor %}

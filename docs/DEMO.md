@@ -202,6 +202,52 @@ python -m db.demo_auditoria            # se revierte al final; --guardar para de
 
 ---
 
+## Recomendación multimodal: una sola sugerencia con datos de varias fuentes
+
+La regla **RC-31 v1 «Warfarina con variante de sensibilidad y hemoglobina baja»** (`db/07_multimodal.sql`) combina
+tres fuentes en una sola recomendación:
+
+| Condición | Fuente | Dónde vive el dato |
+|---|---|---|
+| Warfarina vigente (ATC `B01AA`) | medicamento | PostgreSQL (`prescripcion`) |
+| Variante de **riesgo** en CYP2C9 **o** VKORC1 | variante (genómica) | MongoDB (`variantes_genomicas`), referencia en `estudio_genomico` |
+| Hemoglobina < 12 g/dL en las últimas 72 h | laboratorio | PostgreSQL (`resultado`) |
+
+1. Entrar como **`admin`** (es el médico tratante de la consulta **#92**, paciente #21).
+2. **Pacientes → paciente 21 → Estudios genómicos**: farmacogenómica sintética con CYP2C9 `*2/*3` y VKORC1 `G/A`,
+   ambas con relevancia **riesgo**. La warfarina aparece en *Medicación vigente*.
+3. **Consulta #92 → Órdenes → Nueva orden**: marcar *Hemoglobina* y crear la orden.
+4. **Laboratorio**: capturar la hemoglobina en **10.5** g/dL. El motor se ejecuta solo: Flask lee de MongoDB los
+   marcadores genómicos del paciente, los normaliza (gen, variante, relevancia) y se los manda a
+   `sp_evaluar_reglas_encuentro` como JSONB, igual que los signos vitales.
+5. La pantalla de resultados muestra **RC-31** con sus datos evaluados: la prescripción de warfarina, CYP2C9 `*2/*3`
+   (Metabolizador lento) y VKORC1 del estudio genómico, y la hemoglobina 10.5. Con una hemoglobina normal, o en un
+   paciente con CYP2C9 `*1/*1` y VKORC1 `G/G`, la regla no se cumple.
+
+```sql
+-- La recomendación RC-31 y la fuente de cada dato que usó
+SELECT max(r.id_recomendacion) AS rec FROM recomendacion r JOIN version_regla vr USING (id_version_regla)
+JOIN regla_clinica rc USING (id_regla) WHERE r.id_encuentro = 92 AND rc.codigo = 'RC-31' \gset
+
+SELECT vc.codigo AS variable, vc.fuente, ev.valor_observado, ev.cumplida,
+       ev.id_prescripcion, ev.id_estudio_genomico, ev.id_resultado, ev.mongo_doc_id
+FROM evidencia ev JOIN condicion_regla cr USING (id_condicion) JOIN variable_clinica vc USING (id_variable)
+WHERE ev.id_recomendacion = :rec ORDER BY ev.id_evidencia;
+```
+
+```js
+// mongosh medassist — el documento del estudio y la evidencia que guardó el motor
+db.variantes_genomicas.findOne({ id_paciente: 21 }, { diplotipos: 1, variantes: 1 })
+db.evidencias.find({ id_recomendacion: <rec>, fuente: "variante" }, { datos: 1, mongo_variantes_id: 1 })
+```
+
+**Imagen + signo vital (RC-81).** En la consulta #85 (como `helen.rostova`): crear una orden de *Radiografía de
+tórax*, registrarla marcando el hallazgo **R91** («Hallazgos anormales en diagnóstico por imagen del pulmón») y
+después registrar una SpO₂ de **90**. Se genera **RC-81 «Hallazgo pulmonar en imagen con hipoxemia»**, con evidencia
+de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la serie de signos vitales.
+
+---
+
 ## Complementos
 
 - **Regla configurable sin tocar código.** Como `admin`: **Reglas clínicas → Nueva regla**, armar sus

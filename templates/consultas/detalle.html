@@ -144,6 +144,11 @@
       <div class="field"><label>Series (separadas por coma)</label><input name="series" maxlength="200" placeholder="PA, Lateral"></div>
       <div class="field"><label>Número de imágenes</label><input name="imagenes" type="number" min="1" max="5000" value="2"></div>
       <div class="field full"><label>Conclusión</label><textarea name="conclusion" maxlength="2000"></textarea></div>
+      <fieldset class="field full"><label>Hallazgos codificados (CIE-10) · los usa el motor de reglas</label>
+        <div class="checks">
+          {% for h in catalogo_hallazgos %}<label class="check"><input type="checkbox" name="hallazgos" value="{{ h.codigo_cie10 }}"><span><b class="mono">{{ h.codigo_cie10 }}</b> {{ h.descripcion }}</span></label>{% endfor %}
+        </div>
+        <span class="field-help">Sin marcar: estudio sin hallazgos anormales.</span></fieldset>
       <div class="form-actions full"><button class="btn" type="submit">Registrar estudio de imagen</button></div>
     </form>
     {% else %}
@@ -154,9 +159,9 @@
       <div class="field"><label>Laboratorio</label><input name="laboratorio" value="{{ LABORATORIO_FICTICIO }}" required maxlength="100"></div>
       <div class="field"><label>Fecha del estudio</label><input name="fecha" type="date"></div>
       <div class="field"><label>Método</label><input name="metodo" maxlength="120" placeholder="Genotipado dirigido"></div>
-      <div class="field full"><label>Variantes (una por renglón: GEN | variante | genotipo | interpretación)</label>
+      <div class="field full"><label>Variantes (una por renglón: GEN | variante | genotipo | interpretación | relevancia)</label>
         <textarea name="variantes" required data-mensaje="Capture al menos una variante." placeholder="CYP2C9 | rs1057910 | A/C | Metabolizador intermedio&#10;VKORC1 | c.-1639G>A | G/A | Sensibilidad intermedia a warfarina"></textarea>
-        <span class="field-help">Datos sintéticos con fines académicos.</span></div>
+        <span class="field-help">Datos sintéticos con fines académicos. Relevancia opcional: riesgo, normal o incierta (si falta, se deduce de la interpretación); el motor usa las de riesgo.</span></div>
       <div class="field full"><label>Interpretación general</label><textarea name="interpretacion" maxlength="2000"></textarea></div>
       <div class="form-actions full"><button class="btn" type="submit">Registrar estudio genómico</button></div>
     </form>

@@ -1,7 +1,7 @@
 # Instalación desde cero
 
-Procedimiento **ejecutado completo sobre una base vacía** el 25/11/2026, con la salida y los errores que se
-encontraron. Al final de la instalación se ejecutaron las 108 pruebas automatizadas, la demostración de
+Procedimiento **ejecutado completo sobre una base vacía** el 25/11/2026 y de nuevo el 26/11/2026 (con `07_multimodal.sql`), con la salida y los errores que se
+encontraron. Al final de la instalación se ejecutaron las 127 pruebas automatizadas, la demostración de
 [DEMO.md](DEMO.md) y la de auditoría contra esa base nueva; todo pasó.
 
 | Componente | Versión con la que se probó |
@@ -53,7 +53,7 @@ Scripts **en este orden** (desde la raíz del proyecto):
 
 ```bash
 export PGPASSWORD='cambie-esta-clave'
-for f in 01_schema 06_datos_prueba views funciones procedimientos triggers; do
+for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal; do
   psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
 done
 ```
@@ -63,18 +63,21 @@ done
 | `01_schema.sql` | código 0 | Borra lo anterior del esquema `public` y crea tablas, restricciones e índices (incluye `bitacora_acceso`) |
 | `06_datos_prueba.sql` | código 0 | Datos sintéticos: 14 usuarios, 42 pacientes, 12 médicos, 93 consultas, 70 recomendaciones |
 | `views.sql` | código 0 | Vistas `vw_*`, entre ellas `vw_concordancia` |
-| `funciones.sql` | código 0 | Funciones `fn_*`: motor de reglas, validación de reglas, indicadores, autorización |
-| `procedimientos.sql` | código 0 · 1 aviso | 31 procedimientos `sp_*` |
+| `funciones.sql` | código 0 · 1 aviso | Funciones `fn_*`: motor de reglas, validación de reglas, indicadores, autorización |
+| `procedimientos.sql` | código 0 · 2 avisos | 31 procedimientos `sp_*` |
 | `triggers.sql` | código 0 | Auditoría, bitácoras inmutables e integridad del copiloto y del editor de reglas |
+| `07_multimodal.sql` | código 0 | Hallazgos de imagen (CIE-10), variables de genómica e imagen y reglas RC-31 y RC-81 (se crean como borrador y se activan con `sp_activar_version_regla`); se puede volver a ejecutar sin duplicar |
 
-El único mensaje fue un aviso esperado, no un error:
+Los únicos mensajes fueron avisos esperados, no errores:
 
 ```
-psql:db/procedimientos.sql:151: NOTICE:  procedure sp_registrar_resultado_laboratorio(...) does not exist, skipping
+NOTICE:  function fn_evaluar_condicion(pg_catalog.int8,pg_catalog.int8) does not exist, skipping
+NOTICE:  procedure sp_registrar_resultado_laboratorio(...) does not exist, skipping
+NOTICE:  procedure sp_evaluar_reglas_encuentro(...) does not exist, skipping
 ```
 
-Viene de `DROP PROCEDURE IF EXISTS`, que está ahí para poder recargar el script sobre una base que tenga la
-versión anterior de ese procedimiento (cambió su firma). En una base nueva no hay nada que borrar.
+Vienen de `DROP ... IF EXISTS`, que está ahí para poder recargar los scripts sobre una base que tenga la versión
+anterior de esa función o procedimiento (cambió su firma). En una base nueva no hay nada que borrar.
 
 ## 4. MongoDB
 
@@ -108,7 +111,7 @@ entre las dos bases en cualquier momento.
 ## 5. Verificación
 
 ```bash
-python -m pytest -q             # 108 passed: no modifica la base (ROLLBACK + copia temporal de MongoDB)
+python -m pytest -q             # 127 passed: no modifica la base (ROLLBACK + copia temporal de MongoDB)
 python -m db.demo_auditoria     # 5 intentos de modificar las bitácoras, los 5 rechazados
 python main.py                  # http://127.0.0.1:5000 · helen.rostova / MedAssist2026!
 ```
@@ -156,7 +159,7 @@ Las credenciales van solo en variables de entorno; el repositorio no guarda ning
 |---|---|---|
 | `ModuleNotFoundError: No module named 'pymongo'` | pymongo estaba instalado en el Python del sistema pero no en `.venv` | `pymongo` se agregó a `requirements.txt`; instalar con `pip install -r requirements.txt` dentro del entorno |
 | `procedure sp_registrar_signo_vital(smallint, ..., double precision, unknown, ...) does not exist` | PostgreSQL no convierte implícitamente `double precision` a `numeric` al elegir un procedimiento | Conversiones explícitas en la llamada: `%s::numeric, %s::timestamp` |
-| `ERROR: cannot use subquery in CALL argument` al probar procedimientos en `psql` | `CALL` no admite subconsultas como argumento | Obtener antes el id con `SELECT ... \gset` y pasar `:variable` |
+| `ERROR: cannot use subquery in CALL argument` al probar procedimientos en `psql` y al escribir `07_multimodal.sql` | `CALL` no admite subconsultas como argumento | En `psql`, obtener antes el id con `SELECT ... \gset` y pasar `:variable`; en PL/pgSQL, leerlo en una variable |
 | `permission denied to create database` | `medassist_app` no tiene `CREATEDB` (correcto en producción) | La base la crea `postgres` (paso 3); las pruebas no crean bases: usan una transacción que se revierte |
 | `duplicate key value violates unique constraint "ux_encuentro_abierto_paciente"` | Un paciente solo puede tener una consulta abierta | Cerrar o cancelar la consulta abierta antes de abrir otra |
 | `relation "tmp_signos" already exists, skipping` (avisos repetidos al evaluar reglas) | `CREATE TEMP TABLE IF NOT EXISTS` en cada llamada del motor | El procedimiento revisa `to_regclass('pg_temp.tmp_signos')` antes de crearla |
@@ -172,7 +175,7 @@ prueba. Para conservar la base actual, aplique lo nuevo sin recargar el esquema:
 # Tabla nueva de la bitácora de consultas (solo si no existe)
 psql -h localhost -U medassist_app -d medassist -c "$(sed -n '/^CREATE TABLE bitacora_acceso/,$p' db/01_schema.sql)"
 # Scripts que se pueden volver a ejecutar sin borrar datos
-for f in views funciones procedimientos triggers; do
+for f in views funciones procedimientos triggers 07_multimodal; do
   psql -h localhost -U medassist_app -d medassist -v ON_ERROR_STOP=1 -f "db/$f.sql" || break
 done
 python -m db.mongo_datos_prueba            # sin --reiniciar: completa MongoDB y verifica

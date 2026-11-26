@@ -15,16 +15,13 @@
     {% if d %}
       {% if d.panel %}<p class="small">Panel: {{ d.panel.nombre }} ({{ d.panel.genes|join(', ') }})</p>{% endif %}
       <div class="table-wrap"><table class="tabla compacta">
-        <thead><tr><th>Gen</th><th>Variante</th><th>Genotipo / cigosidad</th><th>Interpretación</th></tr></thead>
+        <thead><tr><th>Gen</th><th>Variante</th><th>Genotipo</th><th>Interpretación</th><th>Relevancia</th></tr></thead>
         <tbody>
-        {% for x in d.diplotipos or [] %}
-          <tr><td class="mono">{{ x.gen }}</td><td class="mono">{{ x.diplotipo }}</td><td>diplotipo</td><td>{{ x.fenotipo }}</td></tr>
-        {% endfor %}
-        {% for x in d.variantes or [] %}
-          <tr><td class="mono">{{ x.gen }}</td>
-              <td class="mono small">{{ x.hgvs_c or '' }}{% if x.hgvs_p %} {{ x.hgvs_p }}{% endif %}{% if x.rsid %} {{ x.rsid }}{% endif %}</td>
-              <td>{{ x.genotipo or x.cigosidad or '—' }}</td>
-              <td class="small">{{ x.clasificacion_acmg or x.fenotipo or x.interpretacion or '—' }}</td></tr>
+        {% for x in e.marcadores %}
+          <tr><td class="mono">{{ x.gen }}</td><td class="mono small">{{ x.marcador }}</td>
+              <td class="mono small">{{ x.genotipo if x.genotipo and x.genotipo != x.marcador else '—' }}</td>
+              <td class="small">{{ x.descripcion or '—' }}</td>
+              <td>{{ badge({'riesgo': 'red', 'normal': 'teal', 'incierta': 'cerrado'}[x.relevancia], x.relevancia) }}</td></tr>
         {% endfor %}
         </tbody>
       </table></div>

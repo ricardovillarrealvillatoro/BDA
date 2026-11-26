@@ -12,6 +12,7 @@
       <span class="small muted">{{ e.fecha_estudio|fechahora }} · consulta <a class="link" href="{{ url_for('consultas.detalle', id_encuentro=e.id_encuentro) }}">#{{ e.id_encuentro }}</a></span>
     </div>
     <p class="small">{{ e.conclusion or 'Sin conclusión registrada.' }}</p>
+    {% if m and m.hallazgos %}<p class="small">{% for h in m.hallazgos %}{{ badge('amber', h.codigo) }} {{ h.descripcion }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
     <dl class="dl compacta">
       <dt>PACS</dt><dd class="mono">{{ e.uri_pacs }}</dd>
       {% if m %}
