@@ -29,14 +29,23 @@ BASE_MONGO = os.environ.get('MONGO_DB_ORIGEN', 'medassist')   # base de la que s
 BASE_MONGO_PRUEBA = BASE_MONGO + '_prueba'
 
 
+_ORIGEN_MONGO = {}   # documentos de la base de origen, leídos una sola vez por sesión de pruebas
+
+
 @pytest.fixture
 def mdb():
-    """Copia de las colecciones de MongoDB para la prueba."""
+    """Copia de las colecciones de MongoDB para la prueba.
+    Se copia con find/insert_many (no con $out entre bases) para que funcione también en MongoDB Atlas M0."""
     cliente = MongoClient(os.environ.get('MONGO_URI', 'mongodb://localhost:27017'))
+    if not _ORIGEN_MONGO:
+        origen = cliente[BASE_MONGO]
+        for nombre in origen.list_collection_names():
+            _ORIGEN_MONGO[nombre] = list(origen[nombre].find())
     cliente.drop_database(BASE_MONGO_PRUEBA)
-    for nombre in cliente[BASE_MONGO].list_collection_names():
-        cliente[BASE_MONGO][nombre].aggregate([{'$match': {}}, {'$out': {'db': BASE_MONGO_PRUEBA, 'coll': nombre}}])
     app_mongo.preparar_colecciones(cliente[BASE_MONGO_PRUEBA])
+    for nombre, documentos in _ORIGEN_MONGO.items():
+        if documentos:
+            cliente[BASE_MONGO_PRUEBA][nombre].insert_many(documentos, ordered=False)
     app_mongo._cliente = None
     yield cliente[BASE_MONGO_PRUEBA]
     app_mongo._cliente = None
