@@ -4,6 +4,7 @@ Aplicación web en Flask + PostgreSQL + MongoDB para el registro de pacientes, m
 con el seguimiento de las recomendaciones del copiloto clínico (Equipo 06).
 
 - **Instalación desde cero**, probada sobre una base vacía, con los errores encontrados: [docs/INSTALACION.md](docs/INSTALACION.md)
+- **Despliegue en Google Cloud** (VM, Cloud SQL y Atlas): sección [Despliegue en Google Cloud](#despliegue-en-google-cloud)
 - **Demostración** de los 7 pasos con la consulta SQL que verifica cada uno: [docs/DEMO.md](docs/DEMO.md)
   (`db/preparar_demo.sh` deja la base limpia antes de presentar)
 
@@ -148,6 +149,173 @@ Todos usan la contraseña `MedAssist2026!`.
 | `copiloto` | Sistema | Solo el tablero general |
 
 Los demás médicos (`clara.mercer`, `jorge.salinas`, …) también tienen rol de médico.
+
+## Despliegue en Google Cloud
+
+Así está publicada la aplicación (probado el 28/11/2026):
+
+```
+Navegador ──HTTP:80──▶ VM de Compute Engine (Flask como servicio systemd)
+                         ├──IP privada (PSA)──▶ Cloud SQL for PostgreSQL 17
+                         └──TLS, lista de IP──▶ MongoDB Atlas M0 (sobre Google Cloud)
+```
+
+### 1. Cloud SQL for PostgreSQL
+
+1. Consola → **SQL → Crear instancia → PostgreSQL**. Edición Enterprise (ajuste *Sandbox*), versión 17, una sola zona,
+   **la misma región que la VM**. Guarde la contraseña de `postgres`.
+2. **Conexiones**: marque **IP privada**, red `default`, método **PSA** (acceso privado a servicios) y
+   **Configurar conexión**. Desmarque la IP pública; *Redes autorizadas*, *Autorización de servicios de Google Cloud*
+   y *API de datos* se quedan vacías o desactivadas.
+3. Desde la VM, cree el usuario de la app (sin privilegios de administrador) y la base:
+
+   ```bash
+   psql -h IP_PRIVADA_CLOUD_SQL -U postgres -d postgres
+   ```
+   ```sql
+   CREATE ROLE medassist_app LOGIN PASSWORD 'una-clave-larga';
+   GRANT medassist_app TO postgres;               -- para poder asignarle la base
+   CREATE DATABASE medassist OWNER medassist_app;
+   ALTER DATABASE medassist SET timezone = 'America/Monterrey';
+   ```
+
+   La zona horaria debe coincidir con la del navegador: las reglas evalúan ventanas de tiempo (p. ej. «últimas 2 h»)
+   y la fecha que captura el médico llega en hora local.
+
+### 2. MongoDB Atlas sobre Google Cloud
+
+1. En la consola de Google Cloud, **Red de VPC → Direcciones IP**: promueva la IP externa de la VM a **estática**.
+2. En cloud.mongodb.com: clúster **M0**, proveedor **Google Cloud**, región cercana a la VM.
+3. **Database Access**: usuario `medassist_app` con rol **Atlas admin** (la app crea colecciones con validación
+   `$jsonSchema` mediante `collMod`). Contraseña solo con letras y números.
+4. **Network Access**: solo la IP estática de la VM (`/32`); nunca `0.0.0.0/0`.
+5. **Connect → Drivers** da la URI `mongodb+srv://medassist_app:CLAVE@CLUSTER.mongodb.net/?retryWrites=true&w=majority`.
+
+### 3. Máquina virtual (Compute Engine)
+
+VM con Linux de la familia Red Hat (en la prueba, con SELinux en modo *Enforcing*), Python 3.10+ y un `psql` reciente.
+En **Editar → Firewall**, marque **Permitir tráfico HTTP**. Después, por SSH:
+
+```bash
+sudo timedatectl set-timezone America/Monterrey
+git clone https://github.com/ricardovillarrealvillatoro/BDA.git && cd BDA
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 4. Variables de entorno del servicio
+
+systemd no acepta `export` ni espacios al final de la línea, y los valores van sin comillas:
+
+```bash
+sudo tee /etc/medassist.env > /dev/null <<'EOF'
+DB_HOST=IP_PRIVADA_CLOUD_SQL
+DB_PORT=5432
+DB_NAME=medassist
+DB_USER=medassist_app
+DB_PASSWORD=una-clave-larga
+MONGO_URI=mongodb+srv://medassist_app:CLAVE@CLUSTER.mongodb.net/?retryWrites=true&w=majority
+MONGO_TIMEOUT_MS=5000
+SECRET_KEY=PEGUE_AQUI_LA_SALIDA_DE: python3 -c "import secrets; print(secrets.token_hex(32))"
+EOF
+sudo chmod 600 /etc/medassist.env
+```
+
+Sin `FLASK_ENV=production`, porque se sirve por HTTP: en producción la cookie de sesión lleva `Secure` y solo
+viaja por HTTPS (ver *Configuración*).
+
+### 5. Cargar las bases
+
+Guarde fuera del repositorio este script (`~/preparar_demo.sh`), que lee las credenciales del servicio, carga los
+scripts SQL en Cloud SQL, los datos de MongoDB en Atlas y reinicia la app. Úselo también antes de cada demostración:
+
+```bash
+cat > ~/preparar_demo.sh <<'SCRIPT'
+#!/usr/bin/env bash
+# Deja Cloud SQL y Atlas con los datos de prueba (BORRA todo). Uso: ~/preparar_demo.sh [--si]
+set -euo pipefail
+cd "$HOME/BDA"
+# Credenciales del servicio, línea por línea (la URI de Atlas tiene '&'), sin espacios sobrantes
+while IFS= read -r linea; do
+  [[ -z "$linea" || "$linea" == \#* ]] && continue
+  linea="${linea%$'\r'}"; k="${linea%%=*}"; v="${linea#*=}"; k="${k//[[:space:]]/}"
+  v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"; export "$k=$v"
+done < <(sudo cat /etc/medassist.env)
+export PGPASSWORD="$DB_PASSWORD" PGOPTIONS="-c client_min_messages=warning"
+if [ "${1:-}" != "--si" ]; then
+  read -r -p "Esto BORRA los datos de '$DB_NAME' en $DB_HOST y de Atlas. ¿Continuar? [s/N] " r
+  [[ "$r" == [sS] ]] || exit 1
+fi
+for f in 01_schema 06_datos_prueba views funciones procedimientos triggers 07_multimodal 08_chatbot 09_notas_soap; do
+  sed -e '/^\\restrict /d' -e '/^\\unrestrict /d' "db/$f.sql" \
+    | psql -h "$DB_HOST" -p "${DB_PORT:-5432}" -U "$DB_USER" -d "$DB_NAME" -X -q -v ON_ERROR_STOP=1 >/dev/null
+  echo "  ✓ $f.sql"
+done
+.venv/bin/python -m db.mongo_datos_prueba --reiniciar
+sudo systemctl restart medassist 2>/dev/null || true
+SCRIPT
+chmod +x ~/preparar_demo.sh
+~/preparar_demo.sh --si          # debe terminar en «Todo en orden.»
+```
+
+El `sed` quita `\restrict` / `\unrestrict` del volcado para que funcione con cualquier versión de `psql`.
+
+### 6. Servicio systemd
+
+```bash
+sudo tee /etc/systemd/system/medassist.service > /dev/null <<EOF
+[Unit]
+Description=MedAssist (Flask)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$USER
+WorkingDirectory=$HOME/BDA
+EnvironmentFile=/etc/medassist.env
+ExecStart=$HOME/BDA/.venv/bin/flask --app main run --host 0.0.0.0 --port 80
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo chcon -R -t bin_t ~/BDA/.venv/bin      # solo con SELinux: permite a systemd ejecutar el entorno en /home
+sudo systemctl daemon-reload
+sudo systemctl enable --now medassist
+systemctl is-active medassist               # active
+curl -I http://127.0.0.1/login              # HTTP/1.1 200 OK
+```
+
+`flask run` no activa el modo de depuración; `AmbientCapabilities` permite usar el puerto 80 sin ejecutar como root.
+La aplicación queda en `http://IP_ESTATICA_DE_LA_VM` y arranca sola con la VM.
+
+### 7. Verificación y operación
+
+```bash
+python -m pytest -q                          # con las variables de ~/medassist.env: 152 passed contra Cloud SQL y Atlas
+sudo journalctl -u medassist -f              # bitácora del servicio
+```
+
+Para actualizar el código: `git pull origin main`, `pip install -r requirements.txt`,
+`sudo chcon -R -t bin_t ~/BDA/.venv/bin` y `sudo systemctl restart medassist` (y `~/preparar_demo.sh --si` si
+cambiaron los scripts SQL). Para ahorrar, Cloud SQL y la VM se detienen desde la consola (**Detener**) y se vuelven a
+iniciar antes de presentar; los datos y la IP estática se conservan. Atlas M0 no tiene costo.
+
+| Síntoma | Causa | Solución |
+|---|---|---|
+| `status=203/EXEC` al iniciar el servicio | SELinux impide a systemd ejecutar programas en `/home` | `sudo chcon -R -t bin_t ~/BDA/.venv/bin` |
+| `could not translate host name "10.x.x.x   "` | Espacios al final de una línea de `/etc/medassist.env` | `sudo sed -i 's/[[:space:]]*$//' /etc/medassist.env` |
+| `fe_sendauth: no password supplied` | La terminal no tiene las variables cargadas | `source ~/medassist.env` (o usar `~/preparar_demo.sh`) |
+| `host:27017: Name or service not known` | `MONGO_URI` de ejemplo sin reemplazar | Poner la URI real de Atlas |
+| Las pruebas fallan con `AutoReconnect ... connection closed` | Atlas M0 no admite `$out` entre bases | Ya resuelto: `tests/conftest.py` copia con `find` / `insert_many` |
+| Se capturan los signos pero no se genera la recomendación | La base está en UTC y el navegador en hora de México: los signos quedan fuera de la ventana de la regla | `ALTER DATABASE medassist SET timezone = 'America/Monterrey'` y la misma zona en la VM |
+| `invalid command \restrict` | `psql` anterior a 17.6 | El script del paso 5 quita esas líneas |
+| La página no carga desde fuera pero `curl` local sí | Falta la regla de firewall | VM → Editar → **Permitir tráfico HTTP** |
+
+Para servir por HTTPS (y activar `FLASK_ENV=production`, cookie `Secure` y HSTS) se puede poner nginx con un
+certificado delante de la app, con `PROXY_FIX=1`.
 
 ## Estructura
 

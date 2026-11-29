@@ -184,7 +184,8 @@ python -m db.mongo_datos_prueba            # sin --reiniciar: completa MongoDB y
 
 ## Producción (GCP)
 
-Esta parte **no se probó en Google Cloud** en esta sesión; son los ajustes que la app ya soporta:
+El despliegue en Google Cloud (VM de Compute Engine, Cloud SQL y MongoDB Atlas), con los pasos y los problemas
+encontrados, está en el README, sección **Despliegue en Google Cloud**. Ajustes adicionales que la app soporta:
 
 - `FLASK_ENV=production` y una `SECRET_KEY` generada con
   `python -c "import secrets; print(secrets.token_hex(32))"`. Sin ella, la app se niega a arrancar.
