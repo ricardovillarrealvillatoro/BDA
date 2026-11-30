@@ -1,4 +1,21 @@
-# Demostración del copiloto (7 pasos)
+# Demostración de MedAssist
+
+Guía para demostrar toda la aplicación: la preparación, los **7 pasos del copiloto** (el núcleo de la
+evaluación), las recomendaciones multimodales, los complementos (nota SOAP, tablero, reportes, asistente, editor de
+reglas), la seguridad y el despliegue. Cada paso dice qué hacer, qué debe verse y cómo verificarlo en la base.
+
+| Parte | Contenido | Usuario |
+|---|---|---|
+| [0. Preparación](#0-preparación) | Dejar las bases limpias y abrir las terminales | — |
+| [Pasos 1 a 7](#1-iniciar-sesión-como-médico-y-abrir-una-consulta-abierta) | Signo vital → regla → recomendación → decisión → verificación → indicadores y auditoría | `helen.rostova`, `admin` |
+| [Multimodal](#recomendación-multimodal-una-sola-sugerencia-con-datos-de-varias-fuentes) | RC-31 (medicamento + genómica + laboratorio) y RC-81 (imagen + signo vital) | `admin`, `helen.rostova` |
+| [Complementos](#complementos) | Nota SOAP, tablero ejecutivo, reportes descargables, asistente, editor de reglas, expediente | varios |
+| [Seguridad](#seguridad) | Roles, autorización por paciente, CSRF, bitácoras inmutables, HTTPS | varios |
+| [Cierre](#cierre) | Pruebas automatizadas, despliegue y limpieza | — |
+
+Todos los usuarios usan la contraseña `MedAssist2026!`.
+
+## 0. Preparación
 
 Guion de la demostración: la **aplicación** ejecuta el motor de reglas con un dato
 clínico nuevo, guarda la recomendación con su evidencia y su explicación, el médico decide, y todo se verifica
@@ -7,15 +24,29 @@ en PostgreSQL, MongoDB, los indicadores y la auditoría.
 > Todos los datos son ficticios. La recomendación es **simulada** (reglas configurables, sin modelo de IA) y la
 > decisión clínica final la toma siempre el médico: la app no aplica ninguna sugerencia por su cuenta.
 
-**Preparación.** Deje la base limpia (reinstala PostgreSQL y MongoDB con los datos de prueba; **borra** lo que
-haya), levante la app y abra una terminal con `psql`. Repita `preparar_demo.sh` después de cada ensayo: la
-demostración deja recomendaciones, decisiones y registros de auditoría que no se pueden borrar.
+Deje la base limpia (reinstala PostgreSQL y MongoDB con los datos de prueba; **borra** lo que haya), levante la
+app y abra una terminal con `psql` y otra con `mongosh` (o el **Data Explorer** de Atlas). Repita la preparación
+después de cada ensayo: la demostración deja recomendaciones, decisiones y registros de auditoría que no se pueden
+borrar.
+
+| | Local | Google Cloud (README, *Despliegue en Google Cloud*) |
+|---|---|---|
+| Antes | PostgreSQL y MongoDB encendidos | Iniciar Cloud SQL (y la VM) unos minutos antes |
+| Limpiar | `db/preparar_demo.sh --si` | `~/preparar_demo.sh --si` (también reinicia el servicio) |
+| App | `python main.py` | ya corre como servicio (`systemctl is-active medassist nginx`) |
+| URL | <http://127.0.0.1:5000> | `https://IP-CON-GUIONES.sslip.io` |
+| `psql` | `psql -h localhost -U medassist_app -d medassist` | `source ~/medassist.env; psql -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME"` |
+| `mongosh` | `mongosh medassist` | `mongosh "$MONGO_URI"` y después `use medassist` |
 
 ```bash
 db/preparar_demo.sh                  # pide confirmación; --si para no preguntar
 python main.py                       # http://127.0.0.1:5000
 psql -h localhost -U medassist_app -d medassist
 ```
+
+La preparación debe terminar con los nueve scripts `✓` y «Todo en orden.» en la verificación de MongoDB.
+**En los formularios de signos vitales deje vacía la fecha** (se usa la hora de la base); si la llena, la VM y la
+base deben estar en la misma zona horaria que el navegador (ver README).
 
 | Dato | Valor |
 |---|---|
@@ -35,7 +66,7 @@ WHERE dimension = 'total';
 
 ## 1. Iniciar sesión como médico y abrir una consulta abierta
 
-1. Entrar a <http://127.0.0.1:5000> como `helen.rostova`.
+1. Entrar a la URL de la app como `helen.rostova`.
 2. En **Panel principal** elegir la consulta #85, o ir a **Consultas → #85**.
 
 La consulta muestra el contexto clínico integrado (antecedentes, medicación, laboratorio, diagnósticos) y la
@@ -254,6 +285,9 @@ de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la seri
 
 ## Complementos
 
+Orden sugerido: nota SOAP (sobre la consulta #85 ya decidida), tablero ejecutivo, reportes, asistente, editor de
+reglas y expediente.
+
 - **Reportes descargables.** Cada gráfica (tablero, rendimiento, signos vitales) tiene el menú ☰ de Highcharts:
   PNG, JPEG, PDF, SVG, datos en CSV o Excel e imprimir; se generan en el navegador. **Rendimiento → Exportar CSV**
   descarga los indicadores con los filtros aplicados (total, por médico, regla, periodo y prioridad, de
@@ -281,6 +315,11 @@ de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la seri
   -- ERROR:  La versión 1 de la nota no se modifica: guarde una versión nueva.
   ```
 
+  Qué comprobar en pantalla: «Borrador generado (versión 1)»; en O aparece la *Saturación de oxígeno 86 %
+  (CRÍTICO)* y en A la recomendación **RC-03** aceptada; **Guardar** sin cambios responde «La nota no cambió»;
+  después de **Firmar** desaparecen los botones de edición; **Descargar PDF** baja `nota_soap_consulta_85_v2.pdf`.
+  Como `auditor` la nota se lee pero no se edita; otro médico (`jorge.salinas`) recibe 403.
+
 - **Asistente por reglas (chatbot).** Botón **Asistente** abajo a la derecha (médicos y administradores). No es
   inteligencia artificial: sigue el flujo guardado en `chatbot_nodo` / `chatbot_opcion` y reconoce solo palabras
   clave (`fn_chatbot_siguiente`). Pruebe: *Mis consultas abiertas → consulta #85 → Signos vitales*; escriba
@@ -301,7 +340,43 @@ de `estudio_imagen` (URI del PACS, hallazgos en `metadatos_imagen`) y de la seri
 - **Expediente unificado.** **Pacientes → paciente** reúne datos generales, antecedentes, alergias, medicación,
   signos vitales, laboratorio, diagnósticos, estudios de imagen (referencia PACS + metadatos en MongoDB),
   estudios genómicos sintéticos, órdenes pendientes, recomendaciones y consultas.
-- **Autorización por paciente.** `helen.rostova` no puede abrir `/pacientes/13` (paciente de otro médico):
-  responde 403 y el intento queda en la bitácora de consultas.
-- **Pruebas automatizadas.** `python -m pytest -q` ejecuta todo lo anterior (y los casos extremos) sin modificar
-  la base.
+
+---
+
+## Seguridad
+
+| Prueba | Cómo | Resultado esperado |
+|---|---|---|
+| Autorización por paciente | Como `helen.rostova`, abrir `/pacientes/13` (paciente de otro médico) | **403**; el intento aparece en **Auditoría → Accesos a expedientes** con `permitido = false` |
+| Roles | Como `auditor`, abrir una consulta, la nota SOAP y **Consultas SQL** | Solo lectura: no hay botones para registrar, decidir, generar ni firmar |
+| Rol sistema | Como `copiloto` | Solo ve el tablero general |
+| Validación de datos | **Laboratorio** o signos: valor vacío, negativo o fuera de lo posible (SpO₂ = 150) | Se rechaza con un mensaje en español; no se guarda nada |
+| Consultas SQL | Como `auditor`, **Consultas SQL** | Ejecuta solo las consultas predefinidas de `db/consultas.sql` (no hay campo libre para escribir SQL) |
+| Bitácoras inmutables | En `psql`: `UPDATE auditoria …` / `DELETE FROM bitacora_acceso` | `ERROR: La … es de solo lectura (… no permitido)` |
+| Varios usuarios e IP | `python -m db.demo_auditoria` | 3 usuarios con IP distintas; 5 de 5 intentos de alterar la bitácora rechazados |
+| Contraseñas | `SELECT username, left(password_hash, 20) FROM usuario LIMIT 3;` | Solo hashes, nunca texto plano |
+| HTTPS (Google Cloud) | Candado del navegador; `curl -I https://…/login` y `curl -I http://…/login` | Certificado de Let's Encrypt, cabecera `Strict-Transport-Security`, cookie `Secure; HttpOnly`; HTTP redirige (301) a HTTPS |
+| IP real en la auditoría | Después de cualquier acción por HTTPS, **Auditoría** | La IP del cliente, no `127.0.0.1` (`PROXY_FIX=1`) |
+
+---
+
+## Cierre
+
+**Pruebas automatizadas.** `python -m pytest -q` ejecuta todo lo anterior (y los casos extremos) sin modificar
+la base: **152 passed**. En Google Cloud, con las variables cargadas (`source ~/medassist.env`), corren contra
+Cloud SQL y Atlas.
+
+**Despliegue.** Para mostrar dónde vive cada parte: consola de Google Cloud (VM, IP estática, Cloud SQL con IP
+privada), Atlas (clúster M0 sobre Google Cloud y *Network Access* con la IP de la VM) y en la VM:
+
+```bash
+systemctl status medassist nginx --no-pager    # ambos active (running)
+sudo journalctl -u medassist -n 20 --no-pager  # peticiones atendidas
+```
+
+**Limpieza.** Al terminar, deje todo como estaba (`db/preparar_demo.sh --si` o `~/preparar_demo.sh --si`) y, en
+Google Cloud, detenga Cloud SQL y la VM si no se van a usar.
+
+**Capturas para el reporte:** pantalla de resultados de RC-03, decisión registrada, consultas de los pasos 6 y 7,
+Rendimiento antes y después, RC-31 y RC-81, nota SOAP firmada y su PDF, tablero ejecutivo, 403, asistente,
+`pytest` con 152 pruebas, `demo_auditoria` y la consola de Google Cloud y Atlas.

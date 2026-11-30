@@ -5,7 +5,7 @@ con el seguimiento de las recomendaciones del copiloto clínico (Equipo 06).
 
 - **Instalación desde cero**, probada sobre una base vacía, con los errores encontrados: [docs/INSTALACION.md](docs/INSTALACION.md)
 - **Despliegue en Google Cloud** (VM, Cloud SQL y Atlas): sección [Despliegue en Google Cloud](#despliegue-en-google-cloud)
-- **Demostración** de los 7 pasos con la consulta SQL que verifica cada uno: [docs/DEMO.md](docs/DEMO.md)
+- **Demostración** de toda la aplicación (los 7 pasos del copiloto, multimodal, nota SOAP, tablero, reportes, seguridad y despliegue) con la consulta SQL que verifica cada paso: [docs/DEMO.md](docs/DEMO.md)
   (`db/preparar_demo.sh` deja la base limpia antes de presentar)
 
 ## Requisitos
