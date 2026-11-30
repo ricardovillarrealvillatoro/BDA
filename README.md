@@ -152,12 +152,13 @@ Los demás médicos (`clara.mercer`, `jorge.salinas`, …) también tienen rol d
 
 ## Despliegue en Google Cloud
 
-Así está publicada la aplicación (probado el 28/11/2026):
+Así está publicada la aplicación (probado el 29/11/2026), en `https://IP-CON-GUIONES.sslip.io`:
 
 ```
-Navegador ──HTTP:80──▶ VM de Compute Engine (Flask como servicio systemd)
-                         ├──IP privada (PSA)──▶ Cloud SQL for PostgreSQL 17
-                         └──TLS, lista de IP──▶ MongoDB Atlas M0 (sobre Google Cloud)
+Navegador ──HTTPS:443──▶ VM de Compute Engine
+                           nginx (certificado Let's Encrypt) ──▶ Flask 127.0.0.1:8000 (servicio systemd)
+                                                                  ├──IP privada (PSA)──▶ Cloud SQL for PostgreSQL 17
+                                                                  └──TLS, lista de IP──▶ MongoDB Atlas M0 (sobre Google Cloud)
 ```
 
 ### 1. Cloud SQL for PostgreSQL
@@ -194,7 +195,7 @@ Navegador ──HTTP:80──▶ VM de Compute Engine (Flask como servicio syste
 ### 3. Máquina virtual (Compute Engine)
 
 VM con Linux de la familia Red Hat (en la prueba, con SELinux en modo *Enforcing*), Python 3.10+ y un `psql` reciente.
-En **Editar → Firewall**, marque **Permitir tráfico HTTP**. Después, por SSH:
+En **Editar → Firewall**, marque **Permitir tráfico HTTP** y **Permitir tráfico HTTPS**. Después, por SSH:
 
 ```bash
 sudo timedatectl set-timezone America/Monterrey
@@ -217,12 +218,15 @@ DB_PASSWORD=una-clave-larga
 MONGO_URI=mongodb+srv://medassist_app:CLAVE@CLUSTER.mongodb.net/?retryWrites=true&w=majority
 MONGO_TIMEOUT_MS=5000
 SECRET_KEY=PEGUE_AQUI_LA_SALIDA_DE: python3 -c "import secrets; print(secrets.token_hex(32))"
+FLASK_ENV=production
+PROXY_FIX=1
 EOF
 sudo chmod 600 /etc/medassist.env
 ```
 
-Sin `FLASK_ENV=production`, porque se sirve por HTTP: en producción la cookie de sesión lleva `Secure` y solo
-viaja por HTTPS (ver *Configuración*).
+`FLASK_ENV=production` exige la `SECRET_KEY` (32+ caracteres) y activa la cookie `Secure`/`Strict` y HSTS, por lo que
+la app solo funciona por HTTPS (paso 7). `PROXY_FIX=1` hace que la auditoría registre la IP real del cliente y no la de
+nginx. Para probar antes del paso 7 por HTTP, quite esas dos líneas y vuelva a agregarlas al terminar.
 
 ### 5. Cargar las bases
 
@@ -273,8 +277,7 @@ Wants=network-online.target
 User=$USER
 WorkingDirectory=$HOME/BDA
 EnvironmentFile=/etc/medassist.env
-ExecStart=$HOME/BDA/.venv/bin/flask --app main run --host 0.0.0.0 --port 80
-AmbientCapabilities=CAP_NET_BIND_SERVICE
+ExecStart=$HOME/BDA/.venv/bin/flask --app main run --host 127.0.0.1 --port 8000
 Restart=always
 RestartSec=3
 
@@ -285,13 +288,49 @@ sudo chcon -R -t bin_t ~/BDA/.venv/bin      # solo con SELinux: permite a system
 sudo systemctl daemon-reload
 sudo systemctl enable --now medassist
 systemctl is-active medassist               # active
-curl -I http://127.0.0.1/login              # HTTP/1.1 200 OK
+curl -I http://127.0.0.1:8000/login         # HTTP/1.1 200 OK (si falla, espere unos segundos)
 ```
 
-`flask run` no activa el modo de depuración; `AmbientCapabilities` permite usar el puerto 80 sin ejecutar como root.
-La aplicación queda en `http://IP_ESTATICA_DE_LA_VM` y arranca sola con la VM.
+`flask run` no activa el modo de depuración. Flask solo escucha dentro de la VM; desde fuera se entra por nginx.
 
-### 7. Verificación y operación
+### 7. HTTPS con nginx y Let's Encrypt
+
+Sin dominio propio se usa **sslip.io**, que resuelve `34-51-57-236.sslip.io` a la IP `34.51.57.236`
+(requiere la IP estática del paso 2):
+
+```bash
+sudo dnf install -y epel-release            # en RHEL: dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-$(rpm -E %rhel).noarch.rpm
+sudo dnf install -y nginx certbot python3-certbot-nginx
+sudo setsebool -P httpd_can_network_connect 1    # SELinux: nginx puede conectarse a Flask
+
+IP=$(curl -s -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip)
+DOMINIO="${IP//./-}.sslip.io"; echo "Dominio: $DOMINIO"
+sudo tee /etc/nginx/conf.d/medassist.conf > /dev/null <<EOF
+server {
+    listen 80;
+    server_name $DOMINIO;
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Host \$host;
+    }
+}
+EOF
+sudo nginx -t && sudo systemctl enable --now nginx
+curl -I http://$DOMINIO/login               # 200 OK a través de nginx
+
+sudo certbot --nginx -d "$DOMINIO" --agree-tos --register-unsafely-without-email --redirect
+sudo systemctl enable --now certbot-renew.timer  # renovación automática del certificado
+curl -I https://$DOMINIO/login              # 200 con Strict-Transport-Security y cookie Secure
+curl -I http://$DOMINIO/login               # 301 hacia https
+```
+
+certbot agrega el puerto 443 a la configuración de nginx y redirige HTTP a HTTPS. La aplicación queda en
+`https://$DOMINIO`, y nginx y medassist arrancan solos con la VM.
+
+### 8. Verificación y operación
 
 ```bash
 python -m pytest -q                          # con las variables de ~/medassist.env: 152 passed contra Cloud SQL y Atlas
@@ -300,7 +339,7 @@ sudo journalctl -u medassist -f              # bitácora del servicio
 
 Para actualizar el código: `git pull origin main`, `pip install -r requirements.txt`,
 `sudo chcon -R -t bin_t ~/BDA/.venv/bin` y `sudo systemctl restart medassist` (y `~/preparar_demo.sh --si` si
-cambiaron los scripts SQL). Para ahorrar, Cloud SQL y la VM se detienen desde la consola (**Detener**) y se vuelven a
+cambiaron los scripts SQL). Bitácora de nginx: `sudo journalctl -u nginx` y `/var/log/nginx/error.log`. Para ahorrar, Cloud SQL y la VM se detienen desde la consola (**Detener**) y se vuelven a
 iniciar antes de presentar; los datos y la IP estática se conservan. Atlas M0 no tiene costo.
 
 | Síntoma | Causa | Solución |
@@ -312,10 +351,11 @@ iniciar antes de presentar; los datos y la IP estática se conservan. Atlas M0 n
 | Las pruebas fallan con `AutoReconnect ... connection closed` | Atlas M0 no admite `$out` entre bases | Ya resuelto: `tests/conftest.py` copia con `find` / `insert_many` |
 | Se capturan los signos pero no se genera la recomendación | La base está en UTC y el navegador en hora de México: los signos quedan fuera de la ventana de la regla | `ALTER DATABASE medassist SET timezone = 'America/Monterrey'` y la misma zona en la VM |
 | `invalid command \restrict` | `psql` anterior a 17.6 | El script del paso 5 quita esas líneas |
-| La página no carga desde fuera pero `curl` local sí | Falta la regla de firewall | VM → Editar → **Permitir tráfico HTTP** |
-
-Para servir por HTTPS (y activar `FLASK_ENV=production`, cookie `Secure` y HSTS) se puede poner nginx con un
-certificado delante de la app, con `PROXY_FIX=1`.
+| La página no carga desde fuera pero `curl` local sí | Falta la regla de firewall | VM → Editar → **Permitir tráfico HTTP / HTTPS** |
+| `curl: (7) Failed to connect to 127.0.0.1 port 8000` justo después de reiniciar | Flask tarda unos segundos en abrir el puerto | `sleep 3` y repetir; si sigue, `journalctl -u medassist` |
+| `502 Bad Gateway` | SELinux no deja a nginx conectarse a Flask, o Flask no corre | `sudo setsebool -P httpd_can_network_connect 1`; `systemctl status medassist` |
+| certbot: `Timeout during connect` | El puerto 80 no es accesible desde Internet | Marcar **Permitir tráfico HTTP** (y `firewall-cmd --add-service={http,https}` si usa firewalld) |
+| El login no conserva la sesión | Con `FLASK_ENV=production` la cookie es `Secure` y no viaja por HTTP | Entrar por `https://` |
 
 ## Estructura
 
