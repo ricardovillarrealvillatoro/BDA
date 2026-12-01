@@ -19,6 +19,7 @@ con el seguimiento de las recomendaciones del copiloto clínico (Equipo 06).
 ## Instalación
 
 ```bash
+git clone https://github.com/ricardovillarrealvillatoro/BDA.git && cd BDA
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
@@ -79,6 +80,7 @@ La conexión se toma de variables de entorno (`app/db.py`); los valores por defe
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `DB_HOST` | `localhost` | Servidor de PostgreSQL |
+| `DB_PORT` | `5432` | Puerto de PostgreSQL |
 | `DB_NAME` | `medassist` | Base de datos |
 | `DB_USER` | `medassist_app` | Usuario |
 | `DB_PASSWORD` | *(vacía)* | Contraseña del usuario |
@@ -87,6 +89,7 @@ La conexión se toma de variables de entorno (`app/db.py`); los valores por defe
 | `PROXY_FIX` | *(vacía)* | `1` detrás de nginx: toma la IP real y el esquema https de `X-Forwarded-*` (la auditoría registra la IP del cliente) |
 | `MONGO_URI` | `mongodb://localhost:27017` | Servidor de MongoDB |
 | `MONGO_DB` | `medassist` | Base de MongoDB |
+| `MONGO_TIMEOUT_MS` | `2000` | Espera máxima para conectar a MongoDB (en Atlas conviene `5000`) |
 
 ```bash
 export DB_PASSWORD='cambie-esta-clave'   # Windows (PowerShell): $env:DB_PASSWORD = '...'
@@ -161,6 +164,9 @@ Navegador ──HTTPS:443──▶ VM de Compute Engine
                                                                   └──TLS, lista de IP──▶ MongoDB Atlas M0 (sobre Google Cloud)
 ```
 
+Orden recomendado: cree primero la VM (paso 3) y la red; después Cloud SQL y Atlas, y vuelva a la VM para el resto.
+Los comandos de `psql` del paso 1 se ejecutan desde la VM, porque Cloud SQL solo tiene IP privada.
+
 ### 1. Cloud SQL for PostgreSQL
 
 1. Consola → **SQL → Crear instancia → PostgreSQL**. Edición Enterprise (ajuste *Sandbox*), versión 17, una sola zona,
@@ -194,13 +200,20 @@ Navegador ──HTTPS:443──▶ VM de Compute Engine
 
 ### 3. Máquina virtual (Compute Engine)
 
-VM con Linux de la familia Red Hat (en la prueba, con SELinux en modo *Enforcing*), Python 3.10+ y un `psql` reciente.
-En **Editar → Firewall**, marque **Permitir tráfico HTTP** y **Permitir tráfico HTTPS**. Después, por SSH:
+VM de **Compute Engine** con Linux de la familia Red Hat (Rocky / Alma / RHEL 9; en la prueba, con SELinux en modo
+*Enforcing*), en la misma región que Cloud SQL; con 2 GB de RAM es suficiente. En **Editar → Firewall**, marque
+**Permitir tráfico HTTP** y **Permitir tráfico HTTPS**. Después, por SSH:
 
 ```bash
 sudo timedatectl set-timezone America/Monterrey
-git clone https://github.com/ricardovillarrealvillatoro/BDA.git && cd BDA
-python3 -m venv .venv && source .venv/bin/activate
+# Git, Python 3.12 y un psql 17 reciente (repositorio oficial de PostgreSQL)
+sudo dnf install -y git python3.12 python3.12-pip
+sudo dnf install -y https://download.postgresql.org/pub/repos/yum/reporpms/EL-$(rpm -E %rhel)-x86_64/pgdg-redhat-repo-latest.noarch.rpm
+sudo dnf -qy module disable postgresql
+sudo dnf install -y postgresql17
+
+cd ~ && git clone https://github.com/ricardovillarrealvillatoro/BDA.git && cd BDA   # si el repositorio es privado, use un token personal de GitHub
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -223,6 +236,10 @@ PROXY_FIX=1
 EOF
 sudo chmod 600 /etc/medassist.env
 ```
+
+Para usar `psql`, `pytest` y los scripts desde la terminal SSH, cree también `~/medassist.env` con los mismos
+valores (formato con `export`, sección *Archivo de variables*), sin `FLASK_ENV` ni `SECRET_KEY`, y cárguelo con
+`source ~/medassist.env` en cada sesión.
 
 `FLASK_ENV=production` exige la `SECRET_KEY` (32+ caracteres) y activa la cookie `Secure`/`Strict` y HSTS, por lo que
 la app solo funciona por HTTPS (paso 7). `PROXY_FIX=1` hace que la auditoría registre la IP real del cliente y no la de
